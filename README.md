@@ -741,3 +741,288 @@ Une fois que l'authentification fonctionne côté mobile, la prochaine étape co
 
 
 ---
+
+
+
+D'après ton `source.txt`, le problème vient de **plusieurs fichiers manquants ou mal configurés dans `mobile/**` : `LoginPage.vue` et `HomePage.vue` n'apparaissent pas dans l'export, `main.ts` importe `./style.css` (qui contient des styles centrés et `overflow` non adapté à Ionic) au lieu des CSS d'Ionic, et `firebase.json` pointe vers `"public": "N"` au lieu de `"dist"`.
+
+---
+
+## 1. Créer `mobile/src/views/LoginPage.vue` et `mobile/src/views/HomePage.vue`
+
+Dans l'export actuel, seuls `App.vue`, `HelloWorld.vue`, `main.ts`, `router/index.ts`, `auth.service.ts` et `config.ts` sont présents dans `mobile/src/`. Crée d'abord ces deux vues :
+
+### `mobile/src/views/LoginPage.vue`
+
+```vue
+<template>
+  <ion-page>
+    <ion-header>
+      <ion-toolbar>
+        <ion-title>{{ isRegisterMode ? 'Inscription' : 'Connexion' }}</ion-title>
+      </ion-toolbar>
+    </ion-header>
+
+    <ion-content class="ion-padding">
+      <ion-segment v-model="mode" class="ion-margin-bottom">
+        <ion-segment-button value="login">
+          <ion-label>Connexion</ion-label>
+        </ion-segment-button>
+        <ion-segment-button value="register">
+          <ion-label>Inscription</ion-label>
+        </ion-segment-button>
+      </ion-segment>
+
+      <ion-list>
+        <ion-item>
+          <ion-input
+            v-model="email"
+            type="email"
+            label="Adresse e-mail"
+            label-placement="floating"
+            placeholder="exemple@domaine.com"
+            required
+          />
+        </ion-item>
+
+        <ion-item>
+          <ion-input
+            v-model="password"
+            type="password"
+            label="Mot de passe"
+            label-placement="floating"
+            placeholder="Minimum 6 caractères"
+            required
+          />
+        </ion-item>
+      </ion-list>
+
+      <ion-text color="danger" v-if="errorMessage">
+        <p class="ion-padding-start">{{ errorMessage }}</p>
+      </ion-text>
+
+      <ion-button
+        expand="block"
+        class="ion-margin-top"
+        :disabled="loading"
+        @click="handleSubmit"
+      >
+        <ion-spinner v-if="loading" name="crescent" />
+        <span v-else>{{ isRegisterMode ? 'Créer mon compte' : 'Se connecter' }}</span>
+      </ion-button>
+    </ion-content>
+  </ion-page>
+</template>
+
+<script setup lang="ts">
+import { ref, computed } from 'vue';
+import { useRouter } from 'vue-router';
+import {
+  IonPage,
+  IonHeader,
+  IonToolbar,
+  IonTitle,
+  IonContent,
+  IonSegment,
+  IonSegmentButton,
+  IonLabel,
+  IonList,
+  IonItem,
+  IonInput,
+  IonButton,
+  IonText,
+  IonSpinner,
+} from '@ionic/vue';
+import { loginWithEmail, registerWithEmail } from '../services/firebase/auth.service';
+
+const router = useRouter();
+const mode = ref<'login' | 'register'>('login');
+const email = ref('');
+const password = ref('');
+const errorMessage = ref('');
+const loading = ref(false);
+
+const isRegisterMode = computed(() => mode.value === 'register');
+
+function formatFirebaseError(code?: string): string {
+  switch (code) {
+    case 'auth/invalid-email':
+      return 'Adresse e-mail invalide.';
+    case 'auth/user-not-found':
+    case 'auth/wrong-password':
+    case 'auth/invalid-credential':
+      return 'E-mail ou mot de passe incorrect.';
+    case 'auth/email-already-in-use':
+      return 'Cette adresse e-mail est déjà utilisée.';
+    case 'auth/weak-password':
+      return 'Le mot de passe doit contenir au moins 6 caractères.';
+    default:
+      return 'Une erreur est survenue. Vérifie ta connexion et ta config Firebase.';
+  }
+}
+
+async function handleSubmit() {
+  errorMessage.value = '';
+  if (!email.value || !password.value) {
+    errorMessage.value = 'Veuillez remplir tous les champs.';
+    return;
+  }
+
+  loading.value = true;
+  try {
+    if (isRegisterMode.value) {
+      await registerWithEmail(email.value.trim(), password.value);
+    } else {
+      await loginWithEmail(email.value.trim(), password.value);
+    }
+    await router.replace('/home');
+  } catch (err: any) {
+    errorMessage.value = formatFirebaseError(err?.code);
+  } finally {
+    loading.value = false;
+  }
+}
+</script>
+
+```
+
+### `mobile/src/views/HomePage.vue`
+
+```vue
+<template>
+  <ion-page>
+    <ion-header>
+      <ion-toolbar>
+        <ion-title>Mes Tâches</ion-title>
+        <ion-buttons slot="end">
+          <ion-button color="danger" @click="handleLogout">Déconnexion</ion-button>
+        </ion-buttons>
+      </ion-toolbar>
+    </ion-header>
+
+    <ion-content class="ion-padding">
+      <p>Connecté en tant que : <strong>{{ userEmail }}</strong></p>
+
+      <ion-button expand="block" fill="outline" @click="testToken">
+        Tester le jeton ID Firebase (pour le backend)
+      </ion-button>
+
+      <ion-text color="success" v-if="tokenPreview">
+        <p class="ion-margin-top">Jeton récupéré : {{ tokenPreview }}</p>
+      </ion-text>
+    </ion-content>
+  </ion-page>
+</template>
+
+<script setup lang="ts">
+import { ref, onMounted } from 'vue';
+import { useRouter } from 'vue-router';
+import {
+  IonPage,
+  IonHeader,
+  IonToolbar,
+  IonTitle,
+  IonContent,
+  IonButtons,
+  IonButton,
+  IonText,
+} from '@ionic/vue';
+import { auth } from '../services/firebase/config';
+import { logoutUser, getCurrentIdToken } from '../services/firebase/auth.service';
+
+const router = useRouter();
+const userEmail = ref('');
+const tokenPreview = ref('');
+
+onMounted(() => {
+  userEmail.value = auth.currentUser?.email ?? 'Utilisateur inconnu';
+});
+
+async function testToken() {
+  const token = await getCurrentIdToken();
+  if (token) {
+    tokenPreview.value = `${token.slice(0, 28)}...`;
+  }
+}
+
+async function handleLogout() {
+  await logoutUser();
+  await router.replace('/login');
+}
+</script>
+
+```
+
+---
+
+## 2. Charger les styles CSS d'Ionic dans `mobile/src/main.ts`
+
+Actuellement, `mobile/src/main.ts` importe `./style.css` mais ne charge pas les feuilles de style de `@ionic/vue`. Mets à jour `mobile/src/main.ts` ainsi :
+
+```ts
+import { createApp } from 'vue';
+import { IonicVue } from '@ionic/vue';
+import App from './App.vue';
+import router from './router';
+
+import '@ionic/vue/css/core.css';
+import '@ionic/vue/css/normalize.css';
+import '@ionic/vue/css/structure.css';
+import '@ionic/vue/css/typography.css';
+import '@ionic/vue/css/padding.css';
+import '@ionic/vue/css/float-elements.css';
+import '@ionic/vue/css/text-alignment.css';
+import '@ionic/vue/css/text-transformation.css';
+import '@ionic/vue/css/flex-utils.css';
+import '@ionic/vue/css/display.css';
+
+const app = createApp(App)
+  .use(IonicVue)
+  .use(router);
+
+router.isReady().then(() => {
+  app.mount('#app');
+});
+
+```
+
+---
+
+## 3. Corriger `mobile/firebase.json` et vérifier `mobile/.env`
+
+Dans `source.txt`, `mobile/firebase.json` contient `"public": "N"` et un dossier `mobile/N/` a été créé par erreur lors d'une saisie pendant `firebase init`. Remplace `mobile/firebase.json` par :
+
+```json
+{
+  "hosting": {
+    "public": "dist",
+    "ignore": [
+      "firebase.json",
+      "**/.*",
+      "**/node_modules/**"
+    ],
+    "rewrites": [
+      {
+        "source": "**",
+        "destination": "/index.html"
+      }
+    ]
+  }
+}
+
+```
+
+Vérifie également que `mobile/.env` existe bien dans `mobile/` avec tes clés `VITE_FIREBASE_*` (et ajoute `.env` dans `.gitignore` pour ne pas exposer tes clés dans le dépôt).
+
+---
+
+## 4. Tester et vérifier
+
+1. Dans `mobile/`, lance `npm run dev` et ouvre `http://localhost:5173/login`.
+2. Vérifie que le formulaire **Connexion / Inscription** s'affiche (avec le sélecteur d'onglets, les champs e-mail et mot de passe, et le bouton principal).
+3. Teste une inscription ou connexion : tu dois être redirigé vers `http://localhost:5173/home` et voir ton adresse e-mail.
+
+Une fois la connexion vérifiée sur `http://localhost:5173`, veux-tu qu'on passe à la mise en place de **PostgreSQL (`database/init.sql` + `docker-compose.yml`)** et du **backend Node.js + Express + TypeScript** ?
+
+
+---

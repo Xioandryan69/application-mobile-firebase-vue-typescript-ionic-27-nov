@@ -15,6 +15,7 @@ echo "" >> "$OUTPUT_FILE"
 find . \
     \( \
         -path "./mobile/node_modules" -o \
+        -path "./backend/node_modules" -o \
         -path "./mobile/dist" -o \
         -path "./target" -o \
         -path "./.git" \
