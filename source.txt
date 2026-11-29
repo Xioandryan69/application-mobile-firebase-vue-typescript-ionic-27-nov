@@ -1,6 +1,6 @@
 ==================================================
 EXPORT COMPLET DU PROJET
-Date : dim. 29 nov. 2026 16:49:34 EAT
+Date : dim. 29 nov. 2026 17:26:00 EAT
 Répertoire : /home/andrianandrainy/Documents/GitHub/application-mobile-firebase-vue-typescript-ionic-27-nov
 ==================================================
 
@@ -21,7 +21,8 @@ FICHIER : ./backend/package.json
   "type": "module",
   "scripts": {
     "test": "echo \"Error: no test specified\" && exit 1",
-        "build": "tsc",
+    "build": "tsc",
+    "dev": "tsx watch src/server.ts",
     "start": "node dist/server.js"
   },
   "keywords": [],
@@ -43,7 +44,6 @@ FICHIER : ./backend/package.json
     "typescript": "^7.0.2"
   }
 }
-
 
 ==================================================
 FICHIER : ./backend/package-lock.json
@@ -3673,16 +3673,26 @@ if (getApps().length === 0) {
 ==================================================
 FICHIER : ./backend/src/config/firebaseAdmin.ts
 ==================================================
-import { initializeApp, getApps } from 'firebase-admin';
+import { cert, getApps, initializeApp, type ServiceAccount } from 'firebase-admin/app';
 import dotenv from 'dotenv';
 
 dotenv.config();
 
 if (getApps().length === 0) {
+  const serviceAccountJson = process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
   const projectId = process.env.FIREBASE_PROJECT_ID;
-  initializeApp(projectId ? { projectId } : {});
-}
 
+  if (serviceAccountJson) {
+    const parsed = JSON.parse(serviceAccountJson) as ServiceAccount;
+    initializeApp({
+      credential: cert(parsed),
+      ...(projectId ? { projectId } : {}),
+    });
+  } else {
+    // Utilise GOOGLE_APPLICATION_CREDENTIALS ou les ADC de l'environnement si défini
+    initializeApp(projectId ? { projectId } : {});
+  }
+}
 
 ==================================================
 FICHIER : ./backend/src/middlewares/auth.middleware.d.ts
@@ -3832,6 +3842,15 @@ const app = express();
 app.use(cors());
 app.use(express.json());
 
+async function ensureUserExists(firebaseUid: string, email: string): Promise<void> {
+  await pool.query(
+    `INSERT INTO users (firebase_uid, email)
+     VALUES ($1, $2)
+     ON CONFLICT (firebase_uid) DO UPDATE SET email = EXCLUDED.email`,
+    [firebaseUid, email]
+  );
+}
+
 app.get('/health', async (_req, res) => {
   try {
     await pool.query('SELECT 1');
@@ -3841,10 +3860,96 @@ app.get('/health', async (_req, res) => {
   }
 });
 
-app.get('/api/tasks', verifyFirebaseToken, async (req: AuthenticatedRequest, res) => {
+// --- CATEGORIES ---
+
+app.get('/api/categories', verifyFirebaseToken, async (req: AuthenticatedRequest, res) => {
   try {
     const result = await pool.query(
-      'SELECT * FROM tasks WHERE user_firebase_uid = $1 ORDER BY created_at DESC',
+      `SELECT * FROM categories
+       WHERE user_firebase_uid = $1
+       ORDER BY name ASC`,
+      [req.firebaseUid]
+    );
+    res.json(result.rows);
+  } catch {
+    res.status(500).json({ error: 'Erreur lors de la lecture des catégories.' });
+  }
+});
+
+app.post('/api/categories', verifyFirebaseToken, async (req: AuthenticatedRequest, res) => {
+  const { name, color } = req.body as { name?: unknown; color?: unknown };
+  if (!name || typeof name !== 'string' || !name.trim()) {
+    res.status(400).json({ error: 'Le nom de la catégorie est obligatoire.' });
+    return;
+  }
+
+  const normalizedColor =
+    typeof color === 'string' && color.trim() ? color.trim() : '#3880ff';
+
+  try {
+    await ensureUserExists(req.firebaseUid!, req.userEmail ?? '');
+
+    const result = await pool.query(
+      `INSERT INTO categories (user_firebase_uid, name, color)
+       VALUES ($1, $2, $3)
+       RETURNING *`,
+      [req.firebaseUid, name.trim(), normalizedColor]
+    );
+
+    res.status(201).json(result.rows[0]);
+  } catch {
+    res.status(500).json({ error: 'Erreur lors de la création de la catégorie.' });
+  }
+});
+
+// --- HISTORIQUE ---
+
+app.get('/api/tasks/history', verifyFirebaseToken, async (req: AuthenticatedRequest, res) => {
+  try {
+    const result = await pool.query(
+      `SELECT * FROM task_history
+       WHERE user_firebase_uid = $1
+       ORDER BY created_at DESC
+       LIMIT 100`,
+      [req.firebaseUid]
+    );
+    res.json(result.rows);
+  } catch {
+    res.status(500).json({ error: "Erreur lors de la lecture de l'historique des tâches." });
+  }
+});
+
+// --- TÂCHES ---
+
+app.get('/api/tasks', verifyFirebaseToken, async (req: AuthenticatedRequest, res) => {
+  const categoryIdRaw = req.query.category_id;
+
+  try {
+    if (categoryIdRaw !== undefined && categoryIdRaw !== '') {
+      const categoryId = Number(categoryIdRaw);
+      if (!Number.isInteger(categoryId) || categoryId <= 0) {
+        res.status(400).json({ error: 'Paramètre category_id invalide.' });
+        return;
+      }
+
+      const result = await pool.query(
+        `SELECT t.*, c.name AS category_name, c.color AS category_color
+         FROM tasks t
+         LEFT JOIN categories c ON c.id = t.category_id AND c.user_firebase_uid = t.user_firebase_uid
+         WHERE t.user_firebase_uid = $1 AND t.category_id = $2
+         ORDER BY t.created_at DESC`,
+        [req.firebaseUid, categoryId]
+      );
+      res.json(result.rows);
+      return;
+    }
+
+    const result = await pool.query(
+      `SELECT t.*, c.name AS category_name, c.color AS category_color
+       FROM tasks t
+       LEFT JOIN categories c ON c.id = t.category_id AND c.user_firebase_uid = t.user_firebase_uid
+       WHERE t.user_firebase_uid = $1
+       ORDER BY t.created_at DESC`,
       [req.firebaseUid]
     );
     res.json(result.rows);
@@ -3854,25 +3959,53 @@ app.get('/api/tasks', verifyFirebaseToken, async (req: AuthenticatedRequest, res
 });
 
 app.post('/api/tasks', verifyFirebaseToken, async (req: AuthenticatedRequest, res) => {
-  const { title, description, category_id, due_date } = req.body;
+  const { title, description, category_id, due_date } = req.body as {
+    title?: unknown;
+    description?: unknown;
+    category_id?: unknown;
+    due_date?: unknown;
+  };
+
   if (!title || typeof title !== 'string' || !title.trim()) {
     res.status(400).json({ error: 'Le titre de la tâche est obligatoire.' });
     return;
   }
 
+  let normalizedCategoryId: number | null = null;
+  if (category_id !== undefined && category_id !== null && category_id !== '') {
+    const parsedCat = Number(category_id);
+    if (!Number.isInteger(parsedCat) || parsedCat <= 0) {
+      res.status(400).json({ error: 'category_id invalide.' });
+      return;
+    }
+    normalizedCategoryId = parsedCat;
+  }
+
   try {
-    await pool.query(
-      `INSERT INTO users (firebase_uid, email)
-       VALUES ($1, $2)
-       ON CONFLICT (firebase_uid) DO NOTHING`,
-      [req.firebaseUid, req.userEmail]
-    );
+    await ensureUserExists(req.firebaseUid!, req.userEmail ?? '');
+
+    if (normalizedCategoryId !== null) {
+      const catCheck = await pool.query(
+        'SELECT id FROM categories WHERE id = $1 AND user_firebase_uid = $2',
+        [normalizedCategoryId, req.firebaseUid]
+      );
+      if (catCheck.rowCount === 0) {
+        res.status(400).json({ error: 'Catégorie introuvable pour cet utilisateur.' });
+        return;
+      }
+    }
 
     const insertResult = await pool.query(
       `INSERT INTO tasks (user_firebase_uid, category_id, title, description, due_date)
        VALUES ($1, $2, $3, $4, $5)
        RETURNING *`,
-      [req.firebaseUid, category_id ?? null, title.trim(), description ?? null, due_date ?? null]
+      [
+        req.firebaseUid,
+        normalizedCategoryId,
+        title.trim(),
+        typeof description === 'string' && description.trim() ? description.trim() : null,
+        typeof due_date === 'string' && due_date.trim() ? due_date.trim() : null,
+      ]
     );
 
     const createdTask = insertResult.rows[0];
@@ -3888,6 +4021,166 @@ app.post('/api/tasks', verifyFirebaseToken, async (req: AuthenticatedRequest, re
   }
 });
 
+app.patch('/api/tasks/:id', verifyFirebaseToken, async (req: AuthenticatedRequest, res) => {
+  const taskId = Number(req.params.id);
+  if (!Number.isInteger(taskId) || taskId <= 0) {
+    res.status(400).json({ error: 'Identifiant de tâche invalide.' });
+    return;
+  }
+
+  const { title, description, category_id, is_completed, due_date } = req.body as {
+    title?: unknown;
+    description?: unknown;
+    category_id?: unknown;
+    is_completed?: unknown;
+    due_date?: unknown;
+  };
+
+  try {
+    const existingRes = await pool.query(
+      'SELECT * FROM tasks WHERE id = $1 AND user_firebase_uid = $2',
+      [taskId, req.firebaseUid]
+    );
+
+    if (existingRes.rowCount === 0) {
+      res.status(404).json({ error: 'Tâche introuvable.' });
+      return;
+    }
+
+    const current = existingRes.rows[0];
+
+    let nextTitle = current.title;
+    if (title !== undefined) {
+      if (typeof title !== 'string' || !title.trim()) {
+        res.status(400).json({ error: 'Le titre ne peut pas être vide.' });
+        return;
+      }
+      nextTitle = title.trim();
+    }
+
+    let nextDescription = current.description;
+    if (description !== undefined) {
+      nextDescription =
+        typeof description === 'string' && description.trim() ? description.trim() : null;
+    }
+
+    let nextCategoryId = current.category_id;
+    if (category_id !== undefined) {
+      if (category_id === null || category_id === '') {
+        nextCategoryId = null;
+      } else {
+        const parsedCat = Number(category_id);
+        if (!Number.isInteger(parsedCat) || parsedCat <= 0) {
+          res.status(400).json({ error: 'category_id invalide.' });
+          return;
+        }
+        const catCheck = await pool.query(
+          'SELECT id FROM categories WHERE id = $1 AND user_firebase_uid = $2',
+          [parsedCat, req.firebaseUid]
+        );
+        if (catCheck.rowCount === 0) {
+          res.status(400).json({ error: 'Catégorie introuvable pour cet utilisateur.' });
+          return;
+        }
+        nextCategoryId = parsedCat;
+      }
+    }
+
+    let nextCompleted = current.is_completed;
+    if (is_completed !== undefined) {
+      if (typeof is_completed !== 'boolean') {
+        res.status(400).json({ error: 'is_completed doit être un booléen.' });
+        return;
+      }
+      nextCompleted = is_completed;
+    }
+
+    let nextDueDate = current.due_date;
+    if (due_date !== undefined) {
+      nextDueDate = typeof due_date === 'string' && due_date.trim() ? due_date.trim() : null;
+    }
+
+    const updateRes = await pool.query(
+      `UPDATE tasks
+       SET title = $1,
+           description = $2,
+           category_id = $3,
+           is_completed = $4,
+           due_date = $5,
+           updated_at = CURRENT_TIMESTAMP
+       WHERE id = $6 AND user_firebase_uid = $7
+       RETURNING *`,
+      [
+        nextTitle,
+        nextDescription,
+        nextCategoryId,
+        nextCompleted,
+        nextDueDate,
+        taskId,
+        req.firebaseUid,
+      ]
+    );
+
+    const updatedTask = updateRes.rows[0];
+    const action =
+      current.is_completed !== nextCompleted
+        ? nextCompleted
+          ? 'COMPLETE'
+          : 'REOPEN'
+        : 'UPDATE';
+
+    await pool.query(
+      `INSERT INTO task_history (user_firebase_uid, task_id, action, details)
+       VALUES ($1, $2, $3, $4::jsonb)`,
+      [
+        req.firebaseUid,
+        updatedTask.id,
+        action,
+        JSON.stringify({
+          title: updatedTask.title,
+          is_completed: updatedTask.is_completed,
+          category_id: updatedTask.category_id,
+        }),
+      ]
+    );
+
+    res.json(updatedTask);
+  } catch {
+    res.status(500).json({ error: 'Erreur lors de la mise à jour de la tâche.' });
+  }
+});
+
+app.delete('/api/tasks/:id', verifyFirebaseToken, async (req: AuthenticatedRequest, res) => {
+  const taskId = Number(req.params.id);
+  if (!Number.isInteger(taskId) || taskId <= 0) {
+    res.status(400).json({ error: 'Identifiant de tâche invalide.' });
+    return;
+  }
+
+  try {
+    const deleteRes = await pool.query(
+      'DELETE FROM tasks WHERE id = $1 AND user_firebase_uid = $2 RETURNING *',
+      [taskId, req.firebaseUid]
+    );
+
+    if (deleteRes.rowCount === 0) {
+      res.status(404).json({ error: 'Tâche introuvable.' });
+      return;
+    }
+
+    const deletedTask = deleteRes.rows[0];
+    await pool.query(
+      `INSERT INTO task_history (user_firebase_uid, task_id, action, details)
+       VALUES ($1, $2, 'DELETE', $3::jsonb)`,
+      [req.firebaseUid, deletedTask.id, JSON.stringify({ title: deletedTask.title })]
+    );
+
+    res.json({ deleted: true, id: deletedTask.id });
+  } catch {
+    res.status(500).json({ error: 'Erreur lors de la suppression de la tâche.' });
+  }
+});
+
 const port = Number(process.env.PORT) || 3000;
 app.listen(port, () => {
   console.log(`Backend démarré sur http://localhost:${port}`);
@@ -3900,17 +4193,17 @@ FICHIER : ./backend/tsconfig.json
   // Visit https://aka.ms/tsconfig to read more about this file
   "compilerOptions": {
     // File Layout
-    // "rootDir": "./src",
-    // "outDir": "./dist",
+    "rootDir": "./src",
+    "outDir": "./dist",
 
     // Environment Settings
     // See also https://aka.ms/tsconfig/module
     "module": "nodenext",
     "target": "esnext",
-    "types": [],
+    // "types": [],
     // For nodejs:
-    // "lib": ["esnext"],
-    // "types": ["node"],
+    "lib": ["esnext"],
+    "types": ["node"],
     // and npm install -D @types/node
 
     // Other Outputs
@@ -3938,7 +4231,9 @@ FICHIER : ./backend/tsconfig.json
     "noUncheckedSideEffectImports": true,
     "moduleDetection": "force",
     "skipLibCheck": true,
-  }
+  },
+  "include": ["src/**/*"],
+  "exclude": ["node_modules", "dist"]
 }
 
 
@@ -4205,6 +4500,9 @@ FICHIER : ./mobile/package.json
     "@capacitor/android": "^8.6.3",
     "@capacitor/cli": "^8.6.3",
     "@capacitor/core": "^8.6.3",
+    "@capacitor/preferences": "^8.0.1",
+    "@ionic/react": "^9.0.14",
+    "@ionic/react-router": "^9.0.14",
     "@ionic/vue": "^9.0.14",
     "@ionic/vue-router": "^9.0.14",
     "firebase": "^13.4.0",
@@ -4242,6 +4540,9 @@ FICHIER : ./mobile/package-lock.json
         "@capacitor/android": "^8.6.3",
         "@capacitor/cli": "^8.6.3",
         "@capacitor/core": "^8.6.3",
+        "@capacitor/preferences": "^8.0.1",
+        "@ionic/react": "^9.0.14",
+        "@ionic/react-router": "^9.0.14",
         "@ionic/vue": "^9.0.14",
         "@ionic/vue-router": "^9.0.14",
         "firebase": "^13.4.0",
@@ -4356,6 +4657,15 @@ FICHIER : ./mobile/package-lock.json
       "license": "MIT",
       "dependencies": {
         "tslib": "^2.1.0"
+      }
+    },
+    "node_modules/@capacitor/preferences": {
+      "version": "8.0.1",
+      "resolved": "https://registry.npmjs.org/@capacitor/preferences/-/preferences-8.0.1.tgz",
+      "integrity": "sha512-T6no3ebi79XJCk91U3Jp/liJUwgBdvHR+s6vhvPkPxSuch7z3zx5Rv1bdWM6sWruNx+pViuEGqZvbfCdyBvcHQ==",
+      "license": "MIT",
+      "peerDependencies": {
+        "@capacitor/core": ">=8.0.0"
       }
     },
     "node_modules/@devframes/agentic": {
@@ -4574,6 +4884,12 @@ FICHIER : ./mobile/package-lock.json
           "optional": true
         }
       }
+    },
+    "node_modules/@emotion/unitless": {
+      "version": "0.10.0",
+      "resolved": "https://registry.npmjs.org/@emotion/unitless/-/unitless-0.10.0.tgz",
+      "integrity": "sha512-dFoMUuQA20zvtVTuxZww6OHoJYgrzfKM1t52mVySDJnMSEa08ruEvdYQbhvyu6soU+NeLVd3yKfTfT0NeV6qGg==",
+      "license": "MIT"
     },
     "node_modules/@firebase/ai": {
       "version": "3.1.0",
@@ -5328,6 +5644,39 @@ FICHIER : ./mobile/package-lock.json
         "node": ">= 16"
       }
     },
+    "node_modules/@ionic/react": {
+      "version": "9.0.14",
+      "resolved": "https://registry.npmjs.org/@ionic/react/-/react-9.0.14.tgz",
+      "integrity": "sha512-RHhjsqE6Ihvi685XwN3wAUk8LSKv6FpW72CWt1Gxhyh+lvUUjxXar2KfCNRlB5A7hT87EZALjtUmUHnHRqkgvQ==",
+      "license": "MIT",
+      "dependencies": {
+        "@ionic/core": "9.0.14",
+        "@stencil/react-output-target": "^1.7.0",
+        "ionicons": "^8.1.1",
+        "tslib": "*"
+      },
+      "peerDependencies": {
+        "react": "^18 || ^19",
+        "react-dom": "^18 || ^19"
+      }
+    },
+    "node_modules/@ionic/react-router": {
+      "version": "9.0.14",
+      "resolved": "https://registry.npmjs.org/@ionic/react-router/-/react-router-9.0.14.tgz",
+      "integrity": "sha512-A6zwuLN3XTJ+3tC1tw2Rw2x1mMlB4812uCIcumg67EgmM01sEzw+MdpVCv/lwsFGPVRzWkze91OEMlPZ6m9rGg==",
+      "license": "MIT",
+      "dependencies": {
+        "@ionic/core": "9.0.14",
+        "@ionic/react": "9.0.14",
+        "tslib": "*"
+      },
+      "peerDependencies": {
+        "react": "^18 || ^19",
+        "react-dom": "^18 || ^19",
+        "react-router": ">=6.4.0 <7",
+        "react-router-dom": ">=6.4.0 <7"
+      }
+    },
     "node_modules/@ionic/utils-array": {
       "version": "2.1.6",
       "resolved": "https://registry.npmjs.org/@ionic/utils-array/-/utils-array-2.1.6.tgz",
@@ -5508,6 +5857,15 @@ FICHIER : ./mobile/package-lock.json
       },
       "peerDependencies": {
         "zod": "^4.0.0"
+      }
+    },
+    "node_modules/@lit/react": {
+      "version": "1.0.8",
+      "resolved": "https://registry.npmjs.org/@lit/react/-/react-1.0.8.tgz",
+      "integrity": "sha512-p2+YcF+JE67SRX3mMlJ1TKCSTsgyOVdAwd/nxp3NuV1+Cb6MWALbN6nT7Ld4tpmYofcE5kcaSY1YBB9erY+6fw==",
+      "license": "BSD-3-Clause",
+      "peerDependencies": {
+        "@types/react": "17 || 18 || 19"
       }
     },
     "node_modules/@modelcontextprotocol/client": {
@@ -5923,6 +6281,16 @@ FICHIER : ./mobile/package-lock.json
       "integrity": "sha512-b1UQwcEZ4yCnMCD8DAL1VlbvBJE9/IX4FTIp7BG1xYpf29SLazLSrqUkj4w7Y5y7cCVP6E5tcqqcI0xemPkHug==",
       "license": "BSD-3-Clause"
     },
+    "node_modules/@remix-run/router": {
+      "version": "1.23.4",
+      "resolved": "https://registry.npmjs.org/@remix-run/router/-/router-1.23.4.tgz",
+      "integrity": "sha512-q7j5geK7xs3UJSdm9/iytUNclBnLmYx1EnSeCFXHPeutdqgIMeFeHtUZgS3EhlKxdBEAu8OwtJCwmLrEzpSs7Q==",
+      "license": "MIT",
+      "peer": true,
+      "engines": {
+        "node": ">=14.0.0"
+      }
+    },
     "node_modules/@rolldown/binding-android-arm-eabi": {
       "version": "1.3.4",
       "resolved": "https://registry.npmjs.org/@rolldown/binding-android-arm-eabi/-/binding-android-arm-eabi-1.3.4.tgz",
@@ -6336,6 +6704,34 @@ FICHIER : ./mobile/package-lock.json
         "@rollup/rollup-win32-x64-msvc": "4.44.0"
       }
     },
+    "node_modules/@stencil/react-output-target": {
+      "version": "1.8.1",
+      "resolved": "https://registry.npmjs.org/@stencil/react-output-target/-/react-output-target-1.8.1.tgz",
+      "integrity": "sha512-6HWtiAoPjX6oJplkp+JoiUxbpDrDtF8NkdyE57pOucymdplEd1qSwtJjelNyjPQ9dV2V+AV5zjgpbNCQSp+zHw==",
+      "license": "MIT",
+      "dependencies": {
+        "@lit/react": "^1.0.8",
+        "html-react-parser": "^5.2.17",
+        "react-style-stringify": "^1.2.0",
+        "ts-morph": "^28.0.0"
+      },
+      "peerDependencies": {
+        "@stencil/core": ">=3 || >=4.0.0 || ^5.0.0 || >=5.0.0-beta.18",
+        "react": "^18 || ^19",
+        "react-dom": "^18 || ^19"
+      },
+      "peerDependenciesMeta": {
+        "@stencil/core": {
+          "optional": false
+        },
+        "react": {
+          "optional": false
+        },
+        "react-dom": {
+          "optional": false
+        }
+      }
+    },
     "node_modules/@stencil/vue-output-target": {
       "version": "0.14.7",
       "resolved": "https://registry.npmjs.org/@stencil/vue-output-target/-/vue-output-target-0.14.7.tgz",
@@ -6358,6 +6754,17 @@ FICHIER : ./mobile/package-lock.json
         }
       }
     },
+    "node_modules/@ts-morph/common": {
+      "version": "0.29.1",
+      "resolved": "https://registry.npmjs.org/@ts-morph/common/-/common-0.29.1.tgz",
+      "integrity": "sha512-P6hGYQ+taPsxmoY4svs0uFNiaLdOPDE+F5FqTBwoA76x8HmEggQXbEhSo78ZsyrGzUxbQfdr/5P7lHYUHF0r2Q==",
+      "license": "MIT",
+      "dependencies": {
+        "minimatch": "^11.0.1",
+        "path-browserify": "^1.0.1",
+        "tinyglobby": "^0.2.14"
+      }
+    },
     "node_modules/@types/fs-extra": {
       "version": "8.1.5",
       "resolved": "https://registry.npmjs.org/@types/fs-extra/-/fs-extra-8.1.5.tgz",
@@ -6374,6 +6781,16 @@ FICHIER : ./mobile/package-lock.json
       "license": "MIT",
       "dependencies": {
         "undici-types": "~8.9.0"
+      }
+    },
+    "node_modules/@types/react": {
+      "version": "19.3.3",
+      "resolved": "https://registry.npmjs.org/@types/react/-/react-19.3.3.tgz",
+      "integrity": "sha512-K8uWpJc4teiuOPdiP1umjeA9rGMgVPiXuoL66fcS1QlwBT1WMqY8PORmub9FadopIs+RCW6siYEs7Lpq+vDlog==",
+      "license": "MIT",
+      "peer": true,
+      "dependencies": {
+        "csstype": "^3.2.2"
       }
     },
     "node_modules/@types/slice-ansi": {
@@ -6884,6 +7301,12 @@ FICHIER : ./mobile/package-lock.json
         "node": ">=12"
       }
     },
+    "node_modules/code-block-writer": {
+      "version": "13.0.3",
+      "resolved": "https://registry.npmjs.org/code-block-writer/-/code-block-writer-13.0.3.tgz",
+      "integrity": "sha512-Oofo0pq3IKnsFtuHqSF7TqBfr71aeyZDVJ0HpmqB7FBM2qEigL0iPONSCZSO9pE9dZTAxANe5XHG9Uy0YMv8cg==",
+      "license": "MIT"
+    },
     "node_modules/color-convert": {
       "version": "2.0.1",
       "resolved": "https://registry.npmjs.org/color-convert/-/color-convert-2.0.1.tgz",
@@ -7034,6 +7457,73 @@ FICHIER : ./mobile/package-lock.json
         "node": ">=0.3.1"
       }
     },
+    "node_modules/dom-serializer": {
+      "version": "2.0.0",
+      "resolved": "https://registry.npmjs.org/dom-serializer/-/dom-serializer-2.0.0.tgz",
+      "integrity": "sha512-wIkAryiqt/nV5EQKqQpo3SToSOV9J0DnbJqwK7Wv/Trc92zIAYZ4FlMu+JPFW1DfGFt81ZTCGgDEabffXeLyJg==",
+      "license": "MIT",
+      "dependencies": {
+        "domelementtype": "^2.3.0",
+        "domhandler": "^5.0.2",
+        "entities": "^4.2.0"
+      },
+      "funding": {
+        "url": "https://github.com/cheeriojs/dom-serializer?sponsor=1"
+      }
+    },
+    "node_modules/dom-serializer/node_modules/entities": {
+      "version": "4.5.0",
+      "resolved": "https://registry.npmjs.org/entities/-/entities-4.5.0.tgz",
+      "integrity": "sha512-V0hjH4dGPh9Ao5p0MoRY6BVqtwCjhz6vI5LT8AJ55H+4g9/4vbHx1I54fS0XuclLhDHArPQCiMjDxjaL8fPxhw==",
+      "license": "BSD-2-Clause",
+      "engines": {
+        "node": ">=0.12"
+      },
+      "funding": {
+        "url": "https://github.com/fb55/entities?sponsor=1"
+      }
+    },
+    "node_modules/domelementtype": {
+      "version": "2.3.0",
+      "resolved": "https://registry.npmjs.org/domelementtype/-/domelementtype-2.3.0.tgz",
+      "integrity": "sha512-OLETBj6w0OsagBwdXnPdN0cnMfF9opN69co+7ZrbfPGrdpPVNBUj02spi6B1N7wChLQiPn4CSH/zJvXw56gmHw==",
+      "funding": [
+        {
+          "type": "github",
+          "url": "https://github.com/sponsors/fb55"
+        }
+      ],
+      "license": "BSD-2-Clause"
+    },
+    "node_modules/domhandler": {
+      "version": "5.0.3",
+      "resolved": "https://registry.npmjs.org/domhandler/-/domhandler-5.0.3.tgz",
+      "integrity": "sha512-cgwlv/1iFQiFnU96XXgROh8xTeetsnJiDsTc7TYCLFd9+/WNkIqPTxiM/8pSd8VIrhXGTf1Ny1q1hquVqDJB5w==",
+      "license": "BSD-2-Clause",
+      "dependencies": {
+        "domelementtype": "^2.3.0"
+      },
+      "engines": {
+        "node": ">= 4"
+      },
+      "funding": {
+        "url": "https://github.com/fb55/domhandler?sponsor=1"
+      }
+    },
+    "node_modules/domutils": {
+      "version": "3.2.2",
+      "resolved": "https://registry.npmjs.org/domutils/-/domutils-3.2.2.tgz",
+      "integrity": "sha512-6kZKyUajlDuqlHKVX1w7gyslj9MPIXzIFiz/rGu35uC1wMi+kMhQwGhl4lt9unC9Vb9INnY9Z3/ZA3+FhASLaw==",
+      "license": "BSD-2-Clause",
+      "dependencies": {
+        "dom-serializer": "^2.0.0",
+        "domelementtype": "^2.3.0",
+        "domhandler": "^5.0.3"
+      },
+      "funding": {
+        "url": "https://github.com/fb55/domutils?sponsor=1"
+      }
+    },
     "node_modules/elementtree": {
       "version": "0.1.7",
       "resolved": "https://registry.npmjs.org/elementtree/-/elementtree-0.1.7.tgz",
@@ -7162,7 +7652,6 @@ FICHIER : ./mobile/package-lock.json
       "version": "6.5.0",
       "resolved": "https://registry.npmjs.org/fdir/-/fdir-6.5.0.tgz",
       "integrity": "sha512-tIbYtZbucOs0BRGqPJkshJUYdL+SDH7dVM8gjy+ERp3WAUjLEFJE+02kanyHtwjWOnwrKYBiwAmM0p4kLJAnXg==",
-      "dev": true,
       "license": "MIT",
       "engines": {
         "node": ">=12.0.0"
@@ -7303,6 +7792,72 @@ FICHIER : ./mobile/package-lock.json
         }
       }
     },
+    "node_modules/html-dom-parser": {
+      "version": "5.1.8",
+      "resolved": "https://registry.npmjs.org/html-dom-parser/-/html-dom-parser-5.1.8.tgz",
+      "integrity": "sha512-MCIUng//mF2qTtGHXJWr6OLfHWmg3Pm8ezpfiltF83tizPWY17JxT4dRLE8lykJ5bChJELoY3onQKPbufJHxYA==",
+      "funding": [
+        {
+          "type": "github",
+          "url": "https://github.com/sponsors/remarkablemark"
+        }
+      ],
+      "license": "MIT",
+      "dependencies": {
+        "domhandler": "5.0.3",
+        "htmlparser2": "10.1.0"
+      }
+    },
+    "node_modules/html-react-parser": {
+      "version": "5.2.17",
+      "resolved": "https://registry.npmjs.org/html-react-parser/-/html-react-parser-5.2.17.tgz",
+      "integrity": "sha512-m+K/7Moq1jodAB4VL0RXSOmtwLUYoAsikZhwd+hGQe5Vtw2dbWfpFd60poxojMU0Tsh9w59mN1QLEcoHz0Dx9w==",
+      "funding": [
+        {
+          "type": "github",
+          "url": "https://github.com/sponsors/remarkablemark"
+        },
+        {
+          "type": "opencollective",
+          "url": "https://opencollective.com/html-react-parser"
+        }
+      ],
+      "license": "MIT",
+      "dependencies": {
+        "domhandler": "5.0.3",
+        "html-dom-parser": "5.1.8",
+        "react-property": "2.0.2",
+        "style-to-js": "1.1.21"
+      },
+      "peerDependencies": {
+        "@types/react": "0.14 || 15 || 16 || 17 || 18 || 19",
+        "react": "0.14 || 15 || 16 || 17 || 18 || 19"
+      },
+      "peerDependenciesMeta": {
+        "@types/react": {
+          "optional": true
+        }
+      }
+    },
+    "node_modules/htmlparser2": {
+      "version": "10.1.0",
+      "resolved": "https://registry.npmjs.org/htmlparser2/-/htmlparser2-10.1.0.tgz",
+      "integrity": "sha512-VTZkM9GWRAtEpveh7MSF6SjjrpNVNNVJfFup7xTY3UpFtm67foy9HDVXneLtFVt4pMz5kZtgNcvCniNFb1hlEQ==",
+      "funding": [
+        "https://github.com/fb55/htmlparser2?sponsor=1",
+        {
+          "type": "github",
+          "url": "https://github.com/sponsors/fb55"
+        }
+      ],
+      "license": "MIT",
+      "dependencies": {
+        "domelementtype": "^2.3.0",
+        "domhandler": "^5.0.3",
+        "domutils": "^3.2.2",
+        "entities": "^7.0.1"
+      }
+    },
     "node_modules/http-parser-js": {
       "version": "0.5.10",
       "resolved": "https://registry.npmjs.org/http-parser-js/-/http-parser-js-0.5.10.tgz",
@@ -7343,6 +7898,12 @@ FICHIER : ./mobile/package-lock.json
       "engines": {
         "node": "^14.17.0 || ^16.13.0 || >=18.0.0"
       }
+    },
+    "node_modules/inline-style-parser": {
+      "version": "0.2.7",
+      "resolved": "https://registry.npmjs.org/inline-style-parser/-/inline-style-parser-0.2.7.tgz",
+      "integrity": "sha512-Nb2ctOyNR8DqQoR0OwRG95uNWIC0C1lCgf5Naz5H6Ji72KZ8OcFZLz2P5sNgwlyoJ8Yif11oMuYs5pBQa86csA==",
+      "license": "MIT"
     },
     "node_modules/ionicons": {
       "version": "8.1.1",
@@ -7939,7 +8500,6 @@ FICHIER : ./mobile/package-lock.json
       "version": "1.0.1",
       "resolved": "https://registry.npmjs.org/path-browserify/-/path-browserify-1.0.1.tgz",
       "integrity": "sha512-b7uo2UCUOYZcnF/3ID0lulOJi/bafxa1xPe7ZPsammBSpjSWQkjNxlt635YGS2MiR9GjvuXCtz2emr3jbsz98g==",
-      "dev": true,
       "license": "MIT"
     },
     "node_modules/path-key": {
@@ -7997,7 +8557,6 @@ FICHIER : ./mobile/package-lock.json
       "version": "4.0.7",
       "resolved": "https://registry.npmjs.org/picomatch/-/picomatch-4.0.7.tgz",
       "integrity": "sha512-qcJu88Q2IWqJsDD529JKMdwGm/dvInW4HvQnRwiH9JtihJvzGOscDtHE3x1pBKeUOTysQ8kVmLnJ2kJu7yhcGA==",
-      "dev": true,
       "license": "MIT",
       "engines": {
         "node": ">=12"
@@ -8141,6 +8700,81 @@ FICHIER : ./mobile/package-lock.json
         "node": ">=20.0.0"
       }
     },
+    "node_modules/react": {
+      "version": "19.3.1",
+      "resolved": "https://registry.npmjs.org/react/-/react-19.3.1.tgz",
+      "integrity": "sha512-QNhWdt7nrgVWWQG58QuGsAR3jv3Hbe4mb4vz7w2csnHavciZJgda1CPNaldF6eVxv90ud3jUXpKlHL69gO38yw==",
+      "license": "MIT",
+      "peer": true,
+      "engines": {
+        "node": ">=0.10.0"
+      }
+    },
+    "node_modules/react-dom": {
+      "version": "19.3.1",
+      "resolved": "https://registry.npmjs.org/react-dom/-/react-dom-19.3.1.tgz",
+      "integrity": "sha512-Y0bARz53lhEC1NMCASs0/j+faB/zqt3R8hpvg1e8+61ZVJ4UL0UdC4cBbXfZMcIuhrfgeILTLe+ZeBCavQPtKQ==",
+      "license": "MIT",
+      "peer": true,
+      "dependencies": {
+        "scheduler": "^0.28.0"
+      },
+      "peerDependencies": {
+        "react": "^19.3.1"
+      }
+    },
+    "node_modules/react-property": {
+      "version": "2.0.2",
+      "resolved": "https://registry.npmjs.org/react-property/-/react-property-2.0.2.tgz",
+      "integrity": "sha512-+PbtI3VuDV0l6CleQMsx2gtK0JZbZKbpdu5ynr+lbsuvtmgbNcS3VM0tuY2QjFNOcWxvXeHjDpy42RO+4U2rug==",
+      "license": "MIT"
+    },
+    "node_modules/react-router": {
+      "version": "6.30.6",
+      "resolved": "https://registry.npmjs.org/react-router/-/react-router-6.30.6.tgz",
+      "integrity": "sha512-5HfK7k5im7LTOB0EqCQmfvy4C13G92Ssj1VTmouTK3AJvyjKTnFuCV0vcMAD/JS+JC4DvDIBRrlAeJIFjh5VWg==",
+      "license": "MIT",
+      "peer": true,
+      "dependencies": {
+        "@remix-run/router": "1.23.4"
+      },
+      "engines": {
+        "node": ">=14.0.0"
+      },
+      "peerDependencies": {
+        "react": ">=16.8"
+      }
+    },
+    "node_modules/react-router-dom": {
+      "version": "6.30.6",
+      "resolved": "https://registry.npmjs.org/react-router-dom/-/react-router-dom-6.30.6.tgz",
+      "integrity": "sha512-0RHKZz7wwffvkU+2MFVT2NnjK44ssLEV+m0CAJaS2Ksmorrwj7WxH00jO0SOCW26/tINUnJHToXblDs33I38YQ==",
+      "license": "MIT",
+      "peer": true,
+      "dependencies": {
+        "@remix-run/router": "1.23.4",
+        "react-router": "6.30.6"
+      },
+      "engines": {
+        "node": ">=14.0.0"
+      },
+      "peerDependencies": {
+        "react": ">=16.8",
+        "react-dom": ">=16.8"
+      }
+    },
+    "node_modules/react-style-stringify": {
+      "version": "1.2.0",
+      "resolved": "https://registry.npmjs.org/react-style-stringify/-/react-style-stringify-1.2.0.tgz",
+      "integrity": "sha512-88JZckqgbfXJaGcDQoTFKRmBwHBF0Ddaxz3PL9Q+vywAJruBY+NdN+ZiKSBe7r/pWtjbt0naZdtH5oNI1X3FLA==",
+      "license": "MIT",
+      "dependencies": {
+        "@emotion/unitless": "^0.10.0"
+      },
+      "engines": {
+        "node": ">=14.0.0"
+      }
+    },
     "node_modules/readable-stream": {
       "version": "3.6.2",
       "resolved": "https://registry.npmjs.org/readable-stream/-/readable-stream-3.6.2.tgz",
@@ -8266,6 +8900,13 @@ FICHIER : ./mobile/package-lock.json
       "resolved": "https://registry.npmjs.org/sax/-/sax-1.1.4.tgz",
       "integrity": "sha512-5f3k2PbGGp+YtKJjOItpg3P99IMD84E4HOvcfleTb5joCHNXYLsR9yWFPOYGgaeMPDubQILTCMdsFb2OMeOjtg==",
       "license": "ISC"
+    },
+    "node_modules/scheduler": {
+      "version": "0.28.0",
+      "resolved": "https://registry.npmjs.org/scheduler/-/scheduler-0.28.0.tgz",
+      "integrity": "sha512-juorfCmIkIw8tT+p5BXSm6PJjQF/ycEYmKyzURCIt/RaZIhL+PulbQ9Yu2z1HdOJDdqDTlxA1+xKBmHXJsczAw==",
+      "license": "MIT",
+      "peer": true
     },
     "node_modules/semver": {
       "version": "7.8.6",
@@ -8427,6 +9068,24 @@ FICHIER : ./mobile/package-lock.json
         "node": ">=8"
       }
     },
+    "node_modules/style-to-js": {
+      "version": "1.1.21",
+      "resolved": "https://registry.npmjs.org/style-to-js/-/style-to-js-1.1.21.tgz",
+      "integrity": "sha512-RjQetxJrrUJLQPHbLku6U/ocGtzyjbJMP9lCNK7Ag0CNh690nSH8woqWH9u16nMjYBAok+i7JO1NP2pOy8IsPQ==",
+      "license": "MIT",
+      "dependencies": {
+        "style-to-object": "1.0.14"
+      }
+    },
+    "node_modules/style-to-object": {
+      "version": "1.0.14",
+      "resolved": "https://registry.npmjs.org/style-to-object/-/style-to-object-1.0.14.tgz",
+      "integrity": "sha512-LIN7rULI0jBscWQYaSswptyderlarFkjQ+t79nzty8tcIAceVomEVlLzH5VP4Cmsv6MtKhs7qaAiwlcp+Mgaxw==",
+      "license": "MIT",
+      "dependencies": {
+        "inline-style-parser": "0.2.7"
+      }
+    },
     "node_modules/tar": {
       "version": "7.5.24",
       "resolved": "https://registry.npmjs.org/tar/-/tar-7.5.24.tgz",
@@ -8466,7 +9125,6 @@ FICHIER : ./mobile/package-lock.json
       "version": "0.2.17",
       "resolved": "https://registry.npmjs.org/tinyglobby/-/tinyglobby-0.2.17.tgz",
       "integrity": "sha512-wXR/dYpcqKmfWpEdZjiKJOwCNFndD0DMnrW/cYjVGttEkBfVgcLFHoNrlj47mjOVic9yyNu65alsgF4NQyTa2g==",
-      "dev": true,
       "license": "MIT",
       "dependencies": {
         "fdir": "^6.5.0",
@@ -8486,6 +9144,16 @@ FICHIER : ./mobile/package-lock.json
       "license": "MIT",
       "bin": {
         "tree-kill": "cli.js"
+      }
+    },
+    "node_modules/ts-morph": {
+      "version": "28.0.0",
+      "resolved": "https://registry.npmjs.org/ts-morph/-/ts-morph-28.0.0.tgz",
+      "integrity": "sha512-Wp3tnZ2bzwxyTZMtgWVzXDfm7lB1Drz+y9DmmYH/L702PQhPyVrp3pkou3yIz4qjS14GY9kcpmLiOOMvl8oG1g==",
+      "license": "MIT",
+      "dependencies": {
+        "@ts-morph/common": "~0.29.0",
+        "code-block-writer": "^13.0.3"
       }
     },
     "node_modules/tslib": {
@@ -8914,15 +9582,59 @@ Learn more about the recommended Project Setup and IDE Support in the [Vue Docs 
 ==================================================
 FICHIER : ./mobile/src/App.vue
 ==================================================
-<template>
-  <ion-app>
-    <ion-router-outlet />
-  </ion-app>
-</template>
-
 <script setup lang="ts">
-import { IonApp, IonRouterOutlet } from '@ionic/vue';
+import {
+  IonApp,
+  IonIcon,
+  IonLabel,
+  IonRouterOutlet,
+  IonSpinner,
+  IonTabBar,
+  IonTabButton,
+  IonTabs,
+} from '@ionic/vue';
+import { checkboxOutline, folderOutline, timeOutline } from 'ionicons/icons';
+import { useAuth } from './composables/useAuth';
+import AuthView from './views/AuthView.vue';
+
+const { user, loading } = useAuth();
 </script>
+
+<template>
+  <IonApp>
+    <div
+      v-if="loading"
+      style="
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        height: 100vh;
+      "
+    >
+      <IonSpinner name="crescent" />
+    </div>
+
+    <AuthView v-else-if="!user" />
+
+    <IonTabs v-else>
+      <IonRouterOutlet />
+      <IonTabBar slot="bottom">
+        <IonTabButton tab="tasks" href="/tasks">
+          <IonIcon :icon="checkboxOutline" />
+          <IonLabel>Tâches</IonLabel>
+        </IonTabButton>
+        <IonTabButton tab="categories" href="/categories">
+          <IonIcon :icon="folderOutline" />
+          <IonLabel>Catégories</IonLabel>
+        </IonTabButton>
+        <IonTabButton tab="history" href="/history">
+          <IonIcon :icon="timeOutline" />
+          <IonLabel>Historique</IonLabel>
+        </IonTabButton>
+      </IonTabBar>
+    </IonTabs>
+  </IonApp>
+</template>
 
 ==================================================
 FICHIER : ./mobile/src/components/HelloWorld.vue
@@ -9025,6 +9737,93 @@ const count = ref(0)
 
 
 ==================================================
+FICHIER : ./mobile/src/composables/useAuth.ts
+==================================================
+import { ref, onUnmounted } from 'vue';
+import type { User } from 'firebase/auth';
+import { authService } from '../services/auth.service';
+
+const user = ref<User | null>(authService.getCurrentUser());
+const loading = ref<boolean>(true);
+
+let initialized = false;
+
+function initAuthListener() {
+  if (initialized) return;
+  initialized = true;
+
+  const unsubscribe = authService.onAuthStateChanged((currentUser) => {
+    user.value = currentUser;
+    loading.value = false;
+  });
+
+  onUnmounted(() => {
+    // Gardé actif au niveau global de l'application
+    void unsubscribe;
+  });
+}
+
+export function useAuth() {
+  initAuthListener();
+
+  const login = async (email: string, password: string) => {
+    await authService.login(email, password);
+  };
+
+  const register = async (email: string, password: string) => {
+    await authService.register(email, password);
+  };
+
+  const logout = async () => {
+    await authService.logout();
+  };
+
+  return {
+    user,
+    loading,
+    login,
+    register,
+    logout,
+  };
+}
+
+==================================================
+FICHIER : ./mobile/src/config/firebase.ts
+==================================================
+import { getApp, getApps, initializeApp, type FirebaseApp } from 'firebase/app';
+import {
+  getAuth,
+  initializeAuth,
+  indexedDBLocalPersistence,
+  browserLocalPersistence,
+  type Auth,
+} from 'firebase/auth';
+
+const firebaseConfig = {
+  apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
+  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
+  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID,
+  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET,
+  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
+  appId: import.meta.env.VITE_FIREBASE_APP_ID,
+};
+
+const app: FirebaseApp = getApps().length === 0 ? initializeApp(firebaseConfig) : getApp();
+
+function createAuth(): Auth {
+  try {
+    return initializeAuth(app, {
+      persistence: [indexedDBLocalPersistence, browserLocalPersistence],
+    });
+  } catch {
+    return getAuth(app);
+  }
+}
+
+export const auth: Auth = createAuth();
+export { app };
+
+==================================================
 FICHIER : ./mobile/src/main.ts
 ==================================================
 import { createApp } from 'vue';
@@ -9055,37 +9854,27 @@ router.isReady().then(() => {
 FICHIER : ./mobile/src/router/index.ts
 ==================================================
 import { createRouter, createWebHistory } from '@ionic/vue-router';
-import type {RouteLocationNormalized, RouteRecordRaw } from 'vue-router';
-import type { User } from 'firebase/auth';
-import HomePage from '../views/HomePage.vue';
-import LoginPage from '../views/LoginPage.vue';
-import { observeAuthState } from '../services/firebase/auth.service';
-
-function  getCurrentUser(): Promise<User | null> {
-  return new Promise((resolve) => {
-    const unsubscribe = observeAuthState((user) => {
-      unsubscribe();
-      resolve(user);
-    });
-  });
-}
+import type { RouteRecordRaw } from 'vue-router';
+import TasksView from '../views/TasksView.vue';
+import CategoriesView from '../views/CategoriesView.vue';
+import HistoryView from '../views/HistoryView.vue';
 
 const routes: Array<RouteRecordRaw> = [
   {
     path: '/',
-    redirect: '/home',
+    redirect: '/tasks',
   },
   {
-    path: '/login',
-    name: 'Login',
-    component: LoginPage,
-    meta: { guestOnly: true },
+    path: '/tasks',
+    component: TasksView,
   },
   {
-    path: '/home',
-    name: 'Home',
-    component: HomePage,
-    meta: { requiresAuth: true },
+    path: '/categories',
+    component: CategoriesView,
+  },
+  {
+    path: '/history',
+    component: HistoryView,
   },
 ];
 
@@ -9094,19 +9883,176 @@ const router = createRouter({
   routes,
 });
 
-router.beforeEach(async (to:RouteLocationNormalized) => {
-  const user = await getCurrentUser();
-
-  if (to.meta.requiresAuth && !user) {
-    return '/login';
-  }
-  if (to.meta.guestOnly && user) {
-    return '/home';
-  }
-  return true;
-});
-
 export default router;
+
+==================================================
+FICHIER : ./mobile/src/services/api.service.ts
+==================================================
+import { authService } from './auth.service';
+
+export interface Category {
+  id: number;
+  user_firebase_uid: string;
+  name: string;
+  color: string;
+  created_at: string;
+}
+
+export interface Task {
+  id: number;
+  user_firebase_uid: string;
+  category_id: number | null;
+  category_name?: string | null;
+  category_color?: string | null;
+  title: string;
+  description: string | null;
+  is_completed: boolean;
+  due_date: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface TaskHistoryEntry {
+  id: number;
+  user_firebase_uid: string;
+  task_id: number | null;
+  action: 'CREATE' | 'UPDATE' | 'COMPLETE' | 'REOPEN' | 'DELETE';
+  details: Record<string, unknown> | null;
+  created_at: string;
+}
+
+export interface CreateTaskInput {
+  title: string;
+  description?: string | null;
+  category_id?: number | null;
+  due_date?: string | null;
+}
+
+export interface UpdateTaskInput {
+  title?: string;
+  description?: string | null;
+  category_id?: number | null;
+  is_completed?: boolean;
+  due_date?: string | null;
+}
+
+const API_BASE_URL = (import.meta.env.VITE_API_URL || 'http://localhost:3000').replace(/\/+$/, '');
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const token = await authService.getIdToken();
+  if (!token) {
+    throw new Error('Utilisateur non authentifié.');
+  }
+
+  const headers = new Headers(init.headers);
+  headers.set('Authorization', `Bearer ${token}`);
+  if (init.body && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json');
+  }
+
+  const response = await fetch(`${API_BASE_URL}${path}`, {
+    ...init,
+    headers,
+  });
+
+  const data = await response.json().catch(() => ({}));
+
+  if (!response.ok) {
+    const message =
+      typeof (data as { error?: unknown }).error === 'string'
+        ? (data as { error: string }).error
+        : `Erreur HTTP ${response.status}`;
+    throw new Error(message);
+  }
+
+  return data as T;
+}
+
+export const apiService = {
+  // Catégories
+  getCategories(): Promise<Category[]> {
+    return request<Category[]>('/api/categories');
+  },
+
+  createCategory(name: string, color?: string): Promise<Category> {
+    return request<Category>('/api/categories', {
+      method: 'POST',
+      body: JSON.stringify({ name, color }),
+    });
+  },
+
+  // Tâches
+  getTasks(categoryId?: number): Promise<Task[]> {
+    const query = categoryId ? `?category_id=${encodeURIComponent(String(categoryId))}` : '';
+    return request<Task[]>(`/api/tasks${query}`);
+  },
+
+  createTask(payload: CreateTaskInput): Promise<Task> {
+    return request<Task>('/api/tasks', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  updateTask(id: number, payload: UpdateTaskInput): Promise<Task> {
+    return request<Task>(`/api/tasks/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  deleteTask(id: number): Promise<{ deleted: boolean; id: number }> {
+    return request<{ deleted: boolean; id: number }>(`/api/tasks/${id}`, {
+      method: 'DELETE',
+    });
+  },
+
+  // Historique
+  getTaskHistory(): Promise<TaskHistoryEntry[]> {
+    return request<TaskHistoryEntry[]>('/api/tasks/history');
+  },
+};
+
+==================================================
+FICHIER : ./mobile/src/services/auth.service.ts
+==================================================
+import {
+  createUserWithEmailAndPassword,
+  onAuthStateChanged,
+  signInWithEmailAndPassword,
+  signOut,
+  type NextOrObserver,
+  type User,
+} from 'firebase/auth';
+import { auth } from '../config/firebase';
+
+export const authService = {
+  register(email: string, password: string) {
+    return createUserWithEmailAndPassword(auth, email, password);
+  },
+
+  login(email: string, password: string) {
+    return signInWithEmailAndPassword(auth, email, password);
+  },
+
+  logout() {
+    return signOut(auth);
+  },
+
+  getCurrentUser(): User | null {
+    return auth.currentUser;
+  },
+
+  onAuthStateChanged(callback: NextOrObserver<User>) {
+    return onAuthStateChanged(auth, callback);
+  },
+
+  async getIdToken(forceRefresh = false): Promise<string | null> {
+    const user = auth.currentUser;
+    if (!user) return null;
+    return user.getIdToken(forceRefresh);
+  },
+};
 
 ==================================================
 FICHIER : ./mobile/src/services/firebase/auth.service.ts
@@ -9168,6 +10114,7 @@ export const auth: Auth = getAuth(firebaseApp);
 ==================================================
 FICHIER : ./mobile/src/style.css
 ==================================================
+
 :root {
   --text: #6b6375;
   --text-h: #08060d;
@@ -9467,6 +10414,365 @@ code {
 
 
 ==================================================
+FICHIER : ./mobile/src/views/AuthView.vue
+==================================================
+<script setup lang="ts">
+import { ref } from 'vue';
+import {
+  IonButton,
+  IonCard,
+  IonCardContent,
+  IonCardHeader,
+  IonCardTitle,
+  IonContent,
+  IonInput,
+  IonItem,
+  IonLabel,
+  IonPage,
+  IonSegment,
+  IonSegmentButton,
+  IonSpinner,
+  IonText,
+} from '@ionic/vue';
+import { useAuth } from '../composables/useAuth';
+
+const { login, register } = useAuth();
+
+const mode = ref<'login' | 'register'>('login');
+const email = ref('');
+const password = ref('');
+const submitting = ref(false);
+const errorMsg = ref<string | null>(null);
+
+const handleSegmentChange = (ev: CustomEvent) => {
+  const val = ev.detail.value;
+  if (val === 'login' || val === 'register') {
+    mode.value = val;
+    errorMsg.value = null;
+  }
+};
+
+const handleSubmit = async () => {
+  errorMsg.value = null;
+
+  if (!email.value.trim() || !password.value.trim()) {
+    errorMsg.value = 'Veuillez renseigner un email et un mot de passe.';
+    return;
+  }
+
+  submitting.value = true;
+  try {
+    if (mode.value === 'login') {
+      await login(email.value.trim(), password.value);
+    } else {
+      await register(email.value.trim(), password.value);
+    }
+  } catch (err) {
+    errorMsg.value =
+      err instanceof Error ? err.message : "Erreur lors de l'authentification.";
+  } finally {
+    submitting.value = false;
+  }
+};
+</script>
+
+<template>
+  <IonPage>
+    <IonContent class="ion-padding">
+      <div style="max-width: 440px; margin: 32px auto">
+        <IonCard>
+          <IonCardHeader>
+            <IonCardTitle>
+              {{ mode === 'login' ? 'Connexion' : 'Créer un compte' }}
+            </IonCardTitle>
+          </IonCardHeader>
+          <IonCardContent>
+            <IonSegment
+              :value="mode"
+              style="margin-bottom: 16px"
+              @ionChange="handleSegmentChange"
+            >
+              <IonSegmentButton value="login">
+                <IonLabel>Connexion</IonLabel>
+              </IonSegmentButton>
+              <IonSegmentButton value="register">
+                <IonLabel>Inscription</IonLabel>
+              </IonSegmentButton>
+            </IonSegment>
+
+            <form @submit.prevent="handleSubmit">
+              <IonItem lines="full">
+                <IonLabel position="stacked">Email</IonLabel>
+                <IonInput
+                  type="email"
+                  :value="email"
+                  placeholder="nom@exemple.com"
+                  required
+                  @ionInput="email = String($event.detail.value ?? '')"
+                />
+              </IonItem>
+
+              <IonItem lines="full" style="margin-top: 8px">
+                <IonLabel position="stacked">Mot de passe</IonLabel>
+                <IonInput
+                  type="password"
+                  :value="password"
+                  placeholder="Minimum 6 caractères"
+                  required
+                  @ionInput="password = String($event.detail.value ?? '')"
+                />
+              </IonItem>
+
+              <div v-if="errorMsg" style="margin-top: 12px">
+                <IonText color="danger">
+                  <small>{{ errorMsg }}</small>
+                </IonText>
+              </div>
+
+              <IonButton
+                expand="block"
+                type="submit"
+                :disabled="submitting"
+                style="margin-top: 20px"
+              >
+                <IonSpinner v-if="submitting" name="crescent" />
+                <template v-else>
+                  {{ mode === 'login' ? 'Se connecter' : "S'inscrire" }}
+                </template>
+              </IonButton>
+            </form>
+          </IonCardContent>
+        </IonCard>
+      </div>
+    </IonContent>
+  </IonPage>
+</template>
+
+==================================================
+FICHIER : ./mobile/src/views/CategoriesView.vue
+==================================================
+<script setup lang="ts">
+import { onMounted, ref } from 'vue';
+import {
+  IonBadge,
+  IonButton,
+  IonContent,
+  IonHeader,
+  IonInput,
+  IonItem,
+  IonLabel,
+  IonList,
+  IonPage,
+  IonTitle,
+  IonToast,
+  IonToolbar,
+} from '@ionic/vue';
+import { apiService, type Category } from '../services/api.service';
+
+const COLOR_PRESETS = ['#3880ff', '#2dd36f', '#ffc409', '#eb445a', '#6f42c1'] as const;
+
+const categories = ref<Category[]>([]);
+const name = ref('');
+const color = ref<string>(COLOR_PRESETS[0]);
+const saving = ref(false);
+const toastMsg = ref<string | null>(null);
+
+const loadCategories = async () => {
+  try {
+    categories.value = await apiService.getCategories();
+  } catch (err) {
+    toastMsg.value =
+      err instanceof Error ? err.message : 'Erreur de chargement.';
+  }
+};
+
+onMounted(loadCategories);
+
+const handleCreate = async () => {
+  if (!name.value.trim()) {
+    toastMsg.value = 'Le nom de la catégorie est requis.';
+    return;
+  }
+
+  saving.value = true;
+  try {
+    await apiService.createCategory(name.value.trim(), color.value);
+    name.value = '';
+    await loadCategories();
+    toastMsg.value = 'Catégorie créée.';
+  } catch (err) {
+    toastMsg.value =
+      err instanceof Error ? err.message : 'Erreur lors de la création.';
+  } finally {
+    saving.value = false;
+  }
+};
+</script>
+
+<template>
+  <IonPage>
+    <IonHeader>
+      <IonToolbar>
+        <IonTitle>Catégories</IonTitle>
+      </IonToolbar>
+    </IonHeader>
+
+    <IonContent class="ion-padding">
+      <IonList inset>
+        <IonItem>
+          <IonInput
+            label="Nom de la catégorie"
+            label-placement="stacked"
+            placeholder="Ex. Travail, Courses..."
+            :value="name"
+            @ionInput="name = String($event.detail.value ?? '')"
+          />
+        </IonItem>
+        <IonItem>
+          <IonLabel position="stacked">Couleur</IonLabel>
+          <div style="display: flex; gap: 8px; padding: 8px 0">
+            <button
+              v-for="preset in COLOR_PRESETS"
+              :key="preset"
+              type="button"
+              :aria-label="`Couleur ${preset}`"
+              :style="{
+                width: '28px',
+                height: '28px',
+                borderRadius: '50%',
+                backgroundColor: preset,
+                border:
+                  color === preset
+                    ? '3px solid #000'
+                    : '1px solid rgba(0,0,0,0.2)',
+                cursor: 'pointer',
+              }"
+              @click="color = preset"
+            />
+          </div>
+        </IonItem>
+      </IonList>
+
+      <IonButton
+        expand="block"
+        :disabled="saving"
+        style="margin-bottom: 16px"
+        @click="handleCreate"
+      >
+        {{ saving ? 'Création...' : 'Créer la catégorie' }}
+      </IonButton>
+
+      <IonList>
+        <IonItem v-for="cat in categories" :key="cat.id">
+          <IonLabel>{{ cat.name }}</IonLabel>
+          <IonBadge
+            slot="end"
+            :style="{ backgroundColor: cat.color || '#3880ff' }"
+          >
+            {{ cat.color }}
+          </IonBadge>
+        </IonItem>
+      </IonList>
+
+      <IonToast
+        :is-open="toastMsg !== null"
+        :message="toastMsg ?? ''"
+        :duration="2500"
+        @didDismiss="toastMsg = null"
+      />
+    </IonContent>
+  </IonPage>
+</template>
+
+==================================================
+FICHIER : ./mobile/src/views/HistoryView.vue
+==================================================
+<script setup lang="ts">
+import { onMounted, ref } from 'vue';
+import {
+  IonBadge,
+  IonContent,
+  IonHeader,
+  IonItem,
+  IonLabel,
+  IonList,
+  IonPage,
+  IonRefresher,
+  IonRefresherContent,
+  IonTitle,
+  IonToast,
+  IonToolbar,
+  type RefresherCustomEvent,
+} from '@ionic/vue';
+import { apiService, type TaskHistoryEntry } from '../services/api.service';
+
+const history = ref<TaskHistoryEntry[]>([]);
+const toastMsg = ref<string | null>(null);
+
+const loadHistory = async () => {
+  try {
+    history.value = await apiService.getTaskHistory();
+  } catch (err) {
+    toastMsg.value =
+      err instanceof Error
+        ? err.message
+        : "Erreur lors du chargement de l'historique.";
+  }
+};
+
+onMounted(loadHistory);
+
+const handleRefresh = async (ev: RefresherCustomEvent) => {
+  await loadHistory();
+  ev.detail.complete();
+};
+
+const getEntryTitle = (entry: TaskHistoryEntry) => {
+  if (typeof entry.details?.title === 'string') {
+    return entry.details.title;
+  }
+  return entry.task_id ? `Tâche #${entry.task_id}` : 'Élément';
+};
+</script>
+
+<template>
+  <IonPage>
+    <IonHeader>
+      <IonToolbar>
+        <IonTitle>Historique</IonTitle>
+      </IonToolbar>
+    </IonHeader>
+
+    <IonContent class="ion-padding">
+      <IonRefresher slot="fixed" @ionRefresh="handleRefresh">
+        <IonRefresherContent />
+      </IonRefresher>
+
+      <IonList>
+        <IonItem v-if="history.length === 0">
+          <IonLabel color="medium">Aucune activité enregistrée.</IonLabel>
+        </IonItem>
+
+        <IonItem v-for="entry in history" :key="entry.id">
+          <IonLabel>
+            <h2>{{ getEntryTitle(entry) }}</h2>
+            <p>{{ new Date(entry.created_at).toLocaleString() }}</p>
+          </IonLabel>
+          <IonBadge slot="end">{{ entry.action }}</IonBadge>
+        </IonItem>
+      </IonList>
+
+      <IonToast
+        :is-open="toastMsg !== null"
+        :message="toastMsg ?? ''"
+        :duration="2500"
+        @didDismiss="toastMsg = null"
+      />
+    </IonContent>
+  </IonPage>
+</template>
+
+==================================================
 FICHIER : ./mobile/src/views/HomePage.vue
 ==================================================
 <template>
@@ -9662,6 +10968,382 @@ async function handleSubmit() {
   }
 }
 </script>
+
+==================================================
+FICHIER : ./mobile/src/views/TasksView.vue
+==================================================
+<script setup lang="ts">
+import { onMounted, ref, watch } from 'vue';
+import {
+  IonBadge,
+  IonButton,
+  IonButtons,
+  IonCheckbox,
+  IonContent,
+  IonHeader,
+  IonIcon,
+  IonInput,
+  IonItem,
+  IonLabel,
+  IonList,
+  IonModal,
+  IonPage,
+  IonRefresher,
+  IonRefresherContent,
+  IonSelect,
+  IonSelectOption,
+  IonTextarea,
+  IonTitle,
+  IonToast,
+  IonToolbar,
+  type RefresherCustomEvent,
+} from '@ionic/vue';
+import { add, createOutline, logOutOutline, trashOutline } from 'ionicons/icons';
+import { apiService, type Category, type Task } from '../services/api.service';
+import { useAuth } from '../composables/useAuth';
+
+const { user, logout } = useAuth();
+
+const tasks = ref<Task[]>([]);
+const categories = ref<Category[]>([]);
+const selectedCategoryId = ref<number | 'all'>('all');
+
+// Création rapide
+const newTitle = ref('');
+const newDescription = ref('');
+const newCategoryId = ref<number | ''>('');
+const creating = ref(false);
+
+// Édition
+const editingTask = ref<Task | null>(null);
+const editTitle = ref('');
+const editDescription = ref('');
+const editCategoryId = ref<number | ''>('');
+const savingEdit = ref(false);
+
+const toastMsg = ref<string | null>(null);
+
+const loadData = async () => {
+  try {
+    const [cats, taskList] = await Promise.all([
+      apiService.getCategories(),
+      apiService.getTasks(
+        selectedCategoryId.value === 'all' ? undefined : selectedCategoryId.value
+      ),
+    ]);
+    categories.value = cats;
+    tasks.value = taskList;
+  } catch (err) {
+    toastMsg.value =
+      err instanceof Error ? err.message : 'Erreur de chargement des tâches.';
+  }
+};
+
+onMounted(loadData);
+watch(selectedCategoryId, loadData);
+
+const handleRefresh = async (ev: RefresherCustomEvent) => {
+  await loadData();
+  ev.detail.complete();
+};
+
+const handleCreateTask = async () => {
+  if (!newTitle.value.trim()) {
+    toastMsg.value = 'Le titre est obligatoire.';
+    return;
+  }
+
+  creating.value = true;
+  try {
+    await apiService.createTask({
+      title: newTitle.value.trim(),
+      description: newDescription.value.trim() || null,
+      category_id: newCategoryId.value === '' ? null : newCategoryId.value,
+    });
+    newTitle.value = '';
+    newDescription.value = '';
+    newCategoryId.value = '';
+    await loadData();
+    toastMsg.value = 'Tâche ajoutée.';
+  } catch (err) {
+    toastMsg.value =
+      err instanceof Error ? err.message : 'Erreur lors de la création.';
+  } finally {
+    creating.value = false;
+  }
+};
+
+const handleToggleCompleted = async (task: Task) => {
+  try {
+    await apiService.updateTask(task.id, {
+      is_completed: !task.is_completed,
+    });
+    await loadData();
+  } catch (err) {
+    toastMsg.value =
+      err instanceof Error ? err.message : 'Erreur lors de la mise à jour.';
+  }
+};
+
+const openEditModal = (task: Task) => {
+  editingTask.value = task;
+  editTitle.value = task.title;
+  editDescription.value = task.description ?? '';
+  editCategoryId.value = task.category_id ?? '';
+};
+
+const handleSaveEdit = async () => {
+  if (!editingTask.value) return;
+  if (!editTitle.value.trim()) {
+    toastMsg.value = 'Le titre ne peut pas être vide.';
+    return;
+  }
+
+  savingEdit.value = true;
+  try {
+    await apiService.updateTask(editingTask.value.id, {
+      title: editTitle.value.trim(),
+      description: editDescription.value.trim() || null,
+      category_id: editCategoryId.value === '' ? null : editCategoryId.value,
+    });
+    editingTask.value = null;
+    await loadData();
+    toastMsg.value = 'Tâche modifiée.';
+  } catch (err) {
+    toastMsg.value =
+      err instanceof Error ? err.message : 'Erreur lors de la modification.';
+  } finally {
+    savingEdit.value = false;
+  }
+};
+
+const handleDeleteTask = async (taskId: number) => {
+  try {
+    await apiService.deleteTask(taskId);
+    await loadData();
+    toastMsg.value = 'Tâche supprimée.';
+  } catch (err) {
+    toastMsg.value =
+      err instanceof Error ? err.message : 'Erreur lors de la suppression.';
+  }
+};
+</script>
+
+<template>
+  <IonPage>
+    <IonHeader>
+      <IonToolbar>
+        <IonTitle>Mes Tâches</IonTitle>
+        <IonButtons slot="end">
+          <IonButton :title="user?.email ?? 'Déconnexion'" @click="logout">
+            <IonIcon slot="icon-only" :icon="logOutOutline" />
+          </IonButton>
+        </IonButtons>
+      </IonToolbar>
+    </IonHeader>
+
+    <IonContent class="ion-padding">
+      <IonRefresher slot="fixed" @ionRefresh="handleRefresh">
+        <IonRefresherContent />
+      </IonRefresher>
+
+      <!-- Création rapide -->
+      <IonList inset>
+        <IonItem>
+          <IonInput
+            label="Nouvelle tâche"
+            label-placement="stacked"
+            placeholder="Ex. Préparer la démo"
+            :value="newTitle"
+            @ionInput="newTitle = String($event.detail.value ?? '')"
+          />
+        </IonItem>
+        <IonItem>
+          <IonTextarea
+            label="Description"
+            label-placement="stacked"
+            placeholder="Détails optionnels..."
+            :value="newDescription"
+            @ionInput="newDescription = String($event.detail.value ?? '')"
+          />
+        </IonItem>
+        <IonItem>
+          <IonSelect
+            label="Catégorie"
+            label-placement="stacked"
+            placeholder="Aucune"
+            :value="newCategoryId"
+            @ionChange="
+              newCategoryId =
+                $event.detail.value === '' || $event.detail.value == null
+                  ? ''
+                  : Number($event.detail.value)
+            "
+          >
+            <IonSelectOption value="">Aucune</IonSelectOption>
+            <IonSelectOption
+              v-for="cat in categories"
+              :key="cat.id"
+              :value="cat.id"
+            >
+              {{ cat.name }}
+            </IonSelectOption>
+          </IonSelect>
+        </IonItem>
+      </IonList>
+
+      <IonButton
+        expand="block"
+        :disabled="creating"
+        style="margin-bottom: 16px"
+        @click="handleCreateTask"
+      >
+        <IonIcon slot="start" :icon="add" />
+        {{ creating ? 'Ajout...' : 'Ajouter la tâche' }}
+      </IonButton>
+
+      <!-- Filtre par catégorie -->
+      <IonItem lines="full" style="margin-bottom: 8px">
+        <IonSelect
+          label="Filtrer par catégorie"
+          :value="selectedCategoryId"
+          @ionChange="
+            selectedCategoryId =
+              $event.detail.value === 'all' ? 'all' : Number($event.detail.value)
+          "
+        >
+          <IonSelectOption value="all">Toutes les catégories</IonSelectOption>
+          <IonSelectOption
+            v-for="cat in categories"
+            :key="cat.id"
+            :value="cat.id"
+          >
+            {{ cat.name }}
+          </IonSelectOption>
+        </IonSelect>
+      </IonItem>
+
+      <!-- Liste des tâches -->
+      <IonList>
+        <IonItem v-if="tasks.length === 0">
+          <IonLabel color="medium">Aucune tâche à afficher.</IonLabel>
+        </IonItem>
+
+        <IonItem v-for="task in tasks" :key="task.id">
+          <IonCheckbox
+            slot="start"
+            :checked="task.is_completed"
+            @ionChange="handleToggleCompleted(task)"
+          />
+          <IonLabel>
+            <h2
+              :style="{
+                textDecoration: task.is_completed ? 'line-through' : 'none',
+                opacity: task.is_completed ? 0.65 : 1,
+              }"
+            >
+              {{ task.title }}
+            </h2>
+            <p v-if="task.description">{{ task.description }}</p>
+            <IonBadge
+              v-if="task.category_name"
+              :style="{
+                backgroundColor: task.category_color || '#3880ff',
+                marginTop: '4px',
+              }"
+            >
+              {{ task.category_name }}
+            </IonBadge>
+          </IonLabel>
+          <IonButton fill="clear" slot="end" @click="openEditModal(task)">
+            <IonIcon slot="icon-only" :icon="createOutline" />
+          </IonButton>
+          <IonButton
+            fill="clear"
+            color="danger"
+            slot="end"
+            @click="handleDeleteTask(task.id)"
+          >
+            <IonIcon slot="icon-only" :icon="trashOutline" />
+          </IonButton>
+        </IonItem>
+      </IonList>
+
+      <!-- Modal d'édition -->
+      <IonModal
+        :is-open="editingTask !== null"
+        @didDismiss="editingTask = null"
+      >
+        <IonHeader>
+          <IonToolbar>
+            <IonTitle>Modifier la tâche</IonTitle>
+            <IonButtons slot="end">
+              <IonButton @click="editingTask = null">Fermer</IonButton>
+            </IonButtons>
+          </IonToolbar>
+        </IonHeader>
+        <IonContent class="ion-padding">
+          <IonList>
+            <IonItem>
+              <IonInput
+                label="Titre"
+                label-placement="stacked"
+                :value="editTitle"
+                @ionInput="editTitle = String($event.detail.value ?? '')"
+              />
+            </IonItem>
+            <IonItem>
+              <IonTextarea
+                label="Description"
+                label-placement="stacked"
+                :value="editDescription"
+                @ionInput="editDescription = String($event.detail.value ?? '')"
+              />
+            </IonItem>
+            <IonItem>
+              <IonSelect
+                label="Catégorie"
+                label-placement="stacked"
+                :value="editCategoryId"
+                @ionChange="
+                  editCategoryId =
+                    $event.detail.value === '' || $event.detail.value == null
+                      ? ''
+                      : Number($event.detail.value)
+                "
+              >
+                <IonSelectOption value="">Aucune</IonSelectOption>
+                <IonSelectOption
+                  v-for="cat in categories"
+                  :key="cat.id"
+                  :value="cat.id"
+                >
+                  {{ cat.name }}
+                </IonSelectOption>
+              </IonSelect>
+            </IonItem>
+          </IonList>
+
+          <IonButton
+            expand="block"
+            :disabled="savingEdit"
+            style="margin-top: 16px"
+            @click="handleSaveEdit"
+          >
+            {{ savingEdit ? 'Enregistrement...' : 'Enregistrer' }}
+          </IonButton>
+        </IonContent>
+      </IonModal>
+
+      <IonToast
+        :is-open="toastMsg !== null"
+        :message="toastMsg ?? ''"
+        :duration="2500"
+        @didDismiss="toastMsg = null"
+      />
+    </IonContent>
+  </IonPage>
+</template>
 
 ==================================================
 FICHIER : ./mobile/tsconfig.app.json
