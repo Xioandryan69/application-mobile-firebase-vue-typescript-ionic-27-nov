@@ -1,4 +1,5 @@
 import express from 'express';
+import './config/firebaseAdmin.js';
 import cors from 'cors';
 import dotenv from 'dotenv';
 import { pool } from './config/db.js';

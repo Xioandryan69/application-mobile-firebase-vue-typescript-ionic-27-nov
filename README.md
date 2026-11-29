@@ -261,14 +261,7 @@ export default router;
 
 Avec `verbatimModuleSyntax: true`, TypeScript n'efface pas automatiquement les imports de types non marqués `type` : il laisse l'import tel quel dans le JavaScript généré, ce qui provoquerait une erreur à l'exécution si un type n'existe pas au runtime. `import type` indique explicitement à TypeScript de supprimer cet import lors de la compilation.
 
-
-
-
-
-
 ---
-
-
 
 Passons à l'étape suivante : **configurer Firebase gratuitement** et le brancher sur ton application mobile Ionic + Vue 3 + TypeScript (en respectant `verbatimModuleSyntax` avec `import type`).
 
@@ -384,10 +377,7 @@ Une fois que `auth.service.ts` compile proprement avec `npm run build` dans `mob
 
 Veux-tu qu'on écrive maintenant la page de connexion/inscription Ionic + Vue 3, ou qu'on prépare la base PostgreSQL + le backend Express ?
 
-
 ---
-
-
 
 Pour déployer ton build web Ionic/Vite sur **Firebase Hosting** (`app-taches-ionic-27-nov.web.app`) gratuitement sur le plan Spark, tu dois pointer Firebase vers le dossier de sortie de ton build (`dist`, et non `public`) et activer la réécriture SPA pour Vue Router.
 
@@ -447,11 +437,7 @@ firebase deploy --only hosting
 
 Firebase Hosting ne sert que la version **Web** statique (`dist/`). Pour l'application **Android** via **Capacitor** et les données métier dans **PostgreSQL** via **Node.js/Express**, tu continueras d'utiliser `npx cap sync android` / Android Studio et ton backend API.
 
-
 ---
-
-
-
 
 Maintenant que ton projet Firebase est configuré (avec Authentification activée et Hosting prêt), l'étape suivante consiste à **créer l'interface de connexion et d'inscription** dans ton application Ionic + Vue 3 + TypeScript, puis à protéger la route `/home` pour que seuls les utilisateurs connectés y accèdent.
 
@@ -739,10 +725,7 @@ async function handleLogout() {
 
 Une fois que l'authentification fonctionne côté mobile, la prochaine étape consiste à monter **PostgreSQL (via Docker)** et le **backend Node.js + Express + TypeScript** capable de vérifier ce jeton Firebase et d'enregistrer les tâches. Veux-tu qu'on passe au backend et à la base de données maintenant ?
 
-
 ---
-
-
 
 D'après ton `source.txt`, le problème vient de **plusieurs fichiers manquants ou mal configurés dans `mobile/**` : `LoginPage.vue` et `HomePage.vue` n'apparaissent pas dans l'export, `main.ts` importe `./style.css` (qui contient des styles centrés et `overflow` non adapté à Ionic) au lieu des CSS d'Ionic, et `firebase.json` pointe vers `"public": "N"` au lieu de `"dist"`.
 
@@ -1009,7 +992,6 @@ Dans `source.txt`, `mobile/firebase.json` contient `"public": "N"` et un dossier
     ]
   }
 }
-
 ```
 
 Vérifie également que `mobile/.env` existe bien dans `mobile/` avec tes clés `VITE_FIREBASE_*` (et ajoute `.env` dans `.gitignore` pour ne pas exposer tes clés dans le dépôt).
@@ -1024,5 +1006,41 @@ Vérifie également que `mobile/.env` existe bien dans `mobile/` avec tes clés 
 
 Une fois la connexion vérifiée sur `http://localhost:5173`, veux-tu qu'on passe à la mise en place de **PostgreSQL (`database/init.sql` + `docker-compose.yml`)** et du **backend Node.js + Express + TypeScript** ?
 
+---
+
+
+En se basant sur l'état actuel du projet (`application-mobile-firebase-vue-typescript-ionic-27-nov`), voici ce qui est déjà en place et les **prochaines étapes recommandées** pour faire avancer l'application :
+
+### État actuel du projet
+
+* **Base de données (`database/init.sql` & `docker-compose.yml`) :** PostgreSQL 16 configuré sur le port `5433` avec les tables `users`, `categories`, `tasks` et `task_history`.
+* **Backend (`backend/src/`) :** Express 5 + TypeScript avec vérification du jeton Firebase (`verifyFirebaseToken`), route `/health`, et routes `/api/tasks` (`GET` et `POST`) avec journalisation dans `task_history`.
+* **Mobile (`mobile/`) :** Projet Ionic Vue 9 + Vue 3 + Capacitor 8 + Firebase (`package.json` et `firebase.json` présents, mais les fichiers sources `src/` ne sont pas encore visibles dans l'export).
 
 ---
+
+### Étapes suivantes
+
+1. **Corriger et finaliser la configuration du Backend (`backend/`)**
+
+* **Importer `firebaseAdmin.ts` :** dans `src/server.ts`, `firebase-admin` est utilisé via `getAuth()` dans `auth.middleware.ts`, mais `./config/firebaseAdmin.js` n'est pas importé au démarrage du serveur. Il faut ajouter `import './config/firebaseAdmin.js';` (et vérifier les identifiants / service account ou `GOOGLE_APPLICATION_CREDENTIALS` si nécessaire).
+* **Compléter `tsconfig.json` :** définir `"rootDir": "./src"` et `"outDir": "./dist"` (actuellement commentés) afin que `npm run build` (`tsc`) génère proprement `dist/server.js` pour `npm start`.
+* **Ajouter le CRUD complet :** implémenter `PATCH /api/tasks/:id` (complétion / modification), `DELETE /api/tasks/:id` (avec trace dans `task_history`), ainsi que les routes `/api/categories` et `/api/tasks/history`.
+
+2. **Initialiser l'authentification et la couche API côté Mobile (`mobile/src/`)**
+
+* Configurer l'initialisation Firebase (`src/firebase/config.ts`) et la gestion de session utilisateur (`connexion` / `inscription` / `déconnexion`).
+* Créer un service HTTP (`src/services/api.ts`) qui récupère automatiquement le `idToken` Firebase de l'utilisateur connecté et l'envoie dans l'en-tête `Authorization: Bearer <token>` vers `http://localhost:3000/api/...` (ou l'URL de l'émulateur/appareil via Capacitor).
+
+3. **Construire les vues et composables Ionic Vue (`mobile/src/views/` & `composables/`)**
+
+* Créer un composable de gestion des tâches (ex. `useTasks.ts`) pour charger, ajouter, cocher et supprimer les tâches.
+* Mettre en place les écrans Ionic (`IonPage`, `IonHeader`, `IonList`, `IonModal`, `IonFab`) pour lister les tâches, filtrer par catégorie et créer/modifier une tâche.
+
+4. **Vérifier le lancement de bout en bout**
+
+* Démarrer PostgreSQL via `docker compose up -d`.
+* Lancer le backend en développement (`npx tsx watch src/server.ts` ou après `npm run build`) et tester `/health` puis `/api/tasks` avec un token valide.
+* Lancer le frontend Ionic (`npm run dev` dans `mobile/`) et vérifier la synchronisation complète avec PostgreSQL.
+
+Souhaites-tu qu'on passe directement à la **correction du backend (`firebaseAdmin.ts`, `tsconfig.json` et routes CRUD)** ou que l'on structure d'abord **le code Ionic Vue / Firebase côté mobile** ?
