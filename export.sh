@@ -36,6 +36,7 @@ find . \
         -name "*.md" -o \
         -name "*.yml" -o \
         -name "*.sql" -o \
+        -name "*.env" -o\
         -name "*.txt" \
     \) \
     -type f ! -name "$OUTPUT_FILE" | sort | while IFS= read -r file
