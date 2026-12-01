@@ -1,6 +1,6 @@
 ==================================================
 EXPORT COMPLET DU PROJET
-Date : mar. 01 déc. 2026 18:41:55 EAT
+Date : mar. 01 déc. 2026 19:13:21 EAT
 Répertoire : /home/andrianandrainy/Documents/GitHub/application-mobile-firebase-vue-typescript-ionic-27-nov
 ==================================================
 
@@ -11,6 +11,7 @@ FICHIER : ./backend/.env
 PORT=3000
 DATABASE_URL=postgresql://app_user:app_password@localhost:5433/app_taches_db
 FIREBASE_PROJECT_ID=app-taches-ionic-27-nov
+GOOGLE_APPLICATION_CREDENTIALS=./secrets/firebase-service-account.json
 
 ==================================================
 FICHIER : ./backend/node_modules
@@ -33812,7 +33813,7 @@ FICHIER : ./mobile/android/capacitor-cordova-android-plugins/build/intermediates
 ==================================================
 FICHIER : ./mobile/android/capacitor-cordova-android-plugins/build/intermediates/incremental/debug/packageDebugResources/compile-file-map.properties
 ==================================================
-#Tue Dec 01 12:40:39 EAT 2026
+#Tue Dec 01 19:02:46 EAT 2026
 
 
 ==================================================
@@ -42209,3 +42210,10 @@ En se basant sur l'état actuel du projet (`application-mobile-firebase-vue-type
 
 Souhaites-tu qu'on passe directement à la **correction du backend (`firebaseAdmin.ts`, `tsconfig.json` et routes CRUD)** ou que l'on structure d'abord **le code Ionic Vue / Firebase côté mobile** ?
 
+
+==================================================
+FICHIER : ./.vscode/settings.json
+==================================================
+{
+    "java.configuration.updateBuildConfiguration": "interactive"
+}

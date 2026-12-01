@@ -1,4 +1,4 @@
-#Tue Dec 01 12:41:21 EAT 2026
+#Tue Dec 01 19:35:03 EAT 2026
 base.0=/home/andrianandrainy/Documents/GitHub/application-mobile-firebase-vue-typescript-ionic-27-nov/mobile/android/app/build/intermediates/dex/debug/mergeExtDexDebug/classes.dex
 base.1=/home/andrianandrainy/Documents/GitHub/application-mobile-firebase-vue-typescript-ionic-27-nov/mobile/android/app/build/intermediates/dex/debug/mergeLibDexDebug/2/classes.dex
 base.2=/home/andrianandrainy/Documents/GitHub/application-mobile-firebase-vue-typescript-ionic-27-nov/mobile/android/app/build/intermediates/dex/debug/mergeLibDexDebug/5/classes.dex
