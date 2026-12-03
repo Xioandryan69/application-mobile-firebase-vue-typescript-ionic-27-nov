@@ -1,0 +1,11 @@
+{
+	"appId": "com.librairie.app",
+	"appName": "Librairie",
+	"webDir": "dist",
+	"plugins": {
+		"LocalNotifications": {
+			"smallIcon": "ic_stat_livre",
+			"iconColor": "#1F5C4D"
+		}
+	}
+}
