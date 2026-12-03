@@ -80,6 +80,34 @@ export function subscribeLivre(
   );
 }
 
+// Veille sur les AJOUTS faits par d'autres membres, à partir de maintenant.
+// docChanges() liste ce qui a changé depuis le dernier instantané : on ne garde que les "added".
+export function subscribeNouveauxLivres(userId: string, onAdded: (livre: Livre) => void): Unsubscribe {
+  let premierInstantane = true;
+
+  return onSnapshot(
+    livresCollection,
+    (snapshot) => {
+      // Le premier instantané contient TOUT le catalogue existant : ce ne sont pas des nouveautés
+      if (premierInstantane) {
+        premierInstantane = false;
+        return;
+      }
+
+      for (const change of snapshot.docChanges()) {
+        const livre = toLivre(change.doc);
+        // hasPendingWrites : écriture locale pas encore confirmée par le serveur, donc la nôtre
+        const estLeMien = change.doc.metadata.hasPendingWrites || livre.createdBy === userId;
+        if (change.type === 'added' && !estLeMien) {
+          onAdded(livre);
+        }
+      }
+    },
+    // Veille secondaire : une erreur (ex. refus au moment de la déconnexion) l'arrête sans gêner l'appli
+    () => undefined,
+  );
+}
+
 // Lecture unique (pas d'écoute) : sert à pré-remplir le formulaire de modification
 export async function getLivre(id: string): Promise<Livre | null> {
   const snapshot = await getDoc(doc(livresCollection, id));
