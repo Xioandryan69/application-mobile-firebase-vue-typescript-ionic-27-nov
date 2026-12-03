@@ -1,0 +1,61 @@
+.login {
+  display: flex;
+  flex-direction: column;
+  gap: var(--app-space-5);
+  max-width: 440px;
+  margin-inline: auto;
+  padding: var(--app-space-2) var(--app-space-4) var(--app-space-7);
+}
+
+.login__shelf {
+  margin-top: var(--app-space-4);
+}
+
+.login__brand {
+  display: flex;
+  flex-direction: column;
+  gap: var(--app-space-2);
+}
+
+.login__title {
+  margin: 0;
+  font-size: var(--app-text-2xl);
+  line-height: 1.1;
+}
+
+.login__lead {
+  margin: 0;
+  max-width: 32ch;
+  font-size: var(--app-text-md);
+  line-height: 1.5;
+}
+
+.login__form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--app-space-4);
+}
+
+.login__form ion-icon[slot='start'] {
+  color: var(--app-muted);
+  margin-inline-end: var(--app-space-2);
+}
+
+.login__error {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--app-space-2);
+  margin: 0;
+  color: var(--ion-color-danger);
+  font-size: var(--app-text-sm);
+  line-height: 1.4;
+}
+
+.login__error ion-icon {
+  flex: none;
+  font-size: 18px;
+}
+
+.login__form ion-button {
+  margin: var(--app-space-2) 0 0;
+}

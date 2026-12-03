@@ -18,6 +18,7 @@
   --app-cloth-6: #C9C2B2;
   --app-cloth-7: #3E6B5E;
   --app-cloth-8: #5B3A4E;
+  --app-on-cloth: #F4F2EC;
 
   /* Couleurs Ionic */
   --ion-color-primary: #1F5C4D;
@@ -172,6 +173,7 @@
     --app-cloth-6: #8F8878;
     --app-cloth-7: #4C7D6F;
     --app-cloth-8: #6E4C61;
+    --app-on-cloth: #F4F2EC;
   
     /* Couleurs Ionic */
     --ion-color-primary: #8BCDB6;
@@ -326,6 +328,7 @@
   --app-cloth-6: #8F8878;
   --app-cloth-7: #4C7D6F;
   --app-cloth-8: #6E4C61;
+  --app-on-cloth: #F4F2EC;
 
   /* Couleurs Ionic */
   --ion-color-primary: #8BCDB6;

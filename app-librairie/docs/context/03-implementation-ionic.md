@@ -13,6 +13,20 @@ Comment le système de design est câblé, et comment le respecter en écrivant 
 | `src/composables/useTheme.ts` | Mode de thème `system` / `light` / `dark`, mémorisé dans `localStorage` | Rarement |
 | `src/components/ThemeToggle.vue` | Bouton d'icône qui fait tourner les trois modes | Non |
 | `src/components/BookShelf.vue` | Le motif d'étagère | Non |
+| `src/components/BookCover.vue` | Couverture (image base64 ou toile de remplacement) | Rarement |
+| `src/styles/views/*.css`, `src/styles/components/*.css` | Le CSS de chaque page et composant (un fichier par `.vue`, même nom) | Oui |
+
+## Où écrire le CSS d'un composant
+
+**Jamais dans le `.vue`** : l'utilisateur veut le style dans des fichiers séparés. Chaque `.vue` se termine par une seule ligne qui charge son fichier, en gardant `scoped` :
+
+```vue
+<style scoped src="../styles/views/LivresPage.css"></style>
+```
+
+- Une page `src/views/X.vue` a son style dans `src/styles/views/X.css` ; un composant `src/components/Y.vue` dans `src/styles/components/Y.css`.
+- Un composant sans style n'a pas de balise `<style>`.
+- Le CSS global (thème, polices, réglages Ionic) reste dans `src/theme/`.
 
 Régénérer les couleurs après avoir modifié le script :
 
@@ -41,8 +55,8 @@ On n'importe **pas** les palettes `@ionic/vue/css/palettes/dark.*.css` : notre f
 
 ## Utiliser les tokens dans un composant
 
-```vue
-<style scoped>
+```css
+/* src/styles/components/BookRow.css */
 .book {
   display: flex;
   gap: var(--app-space-4);
@@ -57,7 +71,6 @@ On n'importe **pas** les palettes `@ionic/vue/css/palettes/dark.*.css` : notre f
   color: var(--app-muted);
   font-size: var(--app-text-sm);
 }
-</style>
 ```
 
 - Couleurs : `var(--app-*)` ou `var(--ion-color-*)`. Transparence : `rgb(var(--ion-color-primary-rgb) / 0.12)`.

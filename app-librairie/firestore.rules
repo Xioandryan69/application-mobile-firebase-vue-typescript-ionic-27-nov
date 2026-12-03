@@ -1,0 +1,38 @@
+rules_version = '2';
+
+// Règles de sécurité Firestore : vérifiées par les serveurs de Google à CHAQUE requête.
+// Tout ce qui n'est pas explicitement autorisé ici est refusé.
+// À coller dans la console Firebase : Firestore Database > Règles > Publier.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function estConnecte() {
+      return request.auth != null;
+    }
+
+    // Forme minimale d'un livre valide (titre et auteur obligatoires, image limitée)
+    function livreValide(livre) {
+      return livre.titre is string && livre.titre.size() > 0 && livre.titre.size() <= 200
+        && livre.auteur is string && livre.auteur.size() > 0 && livre.auteur.size() <= 120
+        && (!('couverture' in livre) || livre.couverture == null
+            || (livre.couverture is string && livre.couverture.size() <= 700000));
+    }
+
+    // Catalogue partagé : tout membre connecté lit, ajoute, modifie et supprime
+    match /livres/{livreId} {
+      allow read: if estConnecte();
+
+      // À la création, createdBy doit être l'UID de celui qui écrit (pas d'usurpation)
+      allow create: if estConnecte()
+        && livreValide(request.resource.data)
+        && request.resource.data.createdBy == request.auth.uid;
+
+      // À la modification, l'auteur de la fiche ne peut pas être changé
+      allow update: if estConnecte()
+        && livreValide(request.resource.data)
+        && request.resource.data.createdBy == resource.data.createdBy;
+
+      allow delete: if estConnecte();
+    }
+  }
+}

@@ -19,6 +19,7 @@ const themes = {
       light: ['#E8EBE8', '#1A2120'],
       dark: ['#1A2120', '#FFFFFF'],
     },
+    onCloth: '#F4F2EC',
     cloth: ['#1F5C4D', '#7A2E36', '#2C4466', '#A8792B', '#4A5652', '#C9C2B2', '#3E6B5E', '#5B3A4E'],
   },
   dark: {
@@ -34,6 +35,7 @@ const themes = {
       light: ['#222A28', '#E3E9E5'],
       dark: ['#E3E9E5', '#0E1312'],
     },
+    onCloth: '#F4F2EC',
     cloth: ['#2E7563', '#8E3D46', '#3B5680', '#B4893F', '#55625D', '#8F8878', '#4C7D6F', '#6E4C61'],
   },
 };
@@ -44,6 +46,7 @@ function block(t) {
   out.push(`  --app-paper: ${t.paper};`, `  --app-surface: ${t.surface};`, `  --app-ink: ${t.ink};`);
   out.push(`  --app-muted: ${t.muted};`, `  --app-line: ${t.line};`);
   t.cloth.forEach((c, i) => out.push(`  --app-cloth-${i + 1}: ${c};`));
+  out.push(`  --app-on-cloth: ${t.onCloth};`);
   out.push('', `  /* Couleurs Ionic */`);
   for (const [name, [base, contrast]] of Object.entries(t.colors)) {
     out.push(

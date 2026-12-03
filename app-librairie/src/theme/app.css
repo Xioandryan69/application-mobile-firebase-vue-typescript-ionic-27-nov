@@ -30,9 +30,22 @@
   --app-radius-control: 8px;
   --app-radius-pill: 999px;
 
+  /* Épaisseur d'une couverture (clair seulement ; en sombre, un filet) */
+  --app-shadow-book: 0 1px 2px rgb(var(--ion-text-color-rgb) / 0.18), 0 4px 12px rgb(var(--ion-text-color-rgb) / 0.1);
+
   /* Mouvement */
   --app-ease: cubic-bezier(0.2, 0, 0, 1);
   --app-duration: 180ms;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --app-shadow-book: 0 0 0 1px var(--app-line);
+  }
+}
+
+:root[data-theme='dark'] {
+  --app-shadow-book: 0 0 0 1px var(--app-line);
 }
 
 body {

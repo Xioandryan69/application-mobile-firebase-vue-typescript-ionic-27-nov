@@ -3,3 +3,6 @@
 # Gradle's build output.
 android/
 ios/
+
+# Généré par scripts/gen-theme.mjs
+src/theme/variables.css

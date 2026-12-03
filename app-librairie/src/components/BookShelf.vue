@@ -30,35 +30,4 @@ const spines = [
 ];
 </script>
 
-<style scoped>
-.shelf {
-  display: flex;
-  align-items: flex-end;
-  gap: 3px;
-  height: 104px;
-  padding-inline: var(--app-space-1);
-  border-bottom: 3px solid var(--app-ink);
-}
-
-.spine {
-  position: relative;
-  flex: none;
-  border-radius: 2px 2px 0 0;
-  box-shadow: inset -3px 0 0 rgb(0 0 0 / 0.18);
-}
-
-.spine--leaning {
-  margin-left: var(--app-space-2);
-  transform: rotate(9deg);
-  transform-origin: bottom left;
-}
-
-.band {
-  position: absolute;
-  left: 3px;
-  right: 3px;
-  height: 2px;
-  background: var(--app-cloth-6);
-  opacity: 0.7;
-}
-</style>
+<style scoped src="../styles/components/BookShelf.css"></style>
