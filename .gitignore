@@ -1,0 +1,5 @@
+# Dépendances (réinstallables avec `npm install`)
+node_modules/
+
+# Builds générés
+dist/
