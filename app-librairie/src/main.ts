@@ -2,6 +2,7 @@ import { IonicVue } from '@ionic/vue';
 import { createApp } from 'vue';
 
 import App from './App.vue';
+import { initTheme } from './composables/useTheme';
 import router from './router';
 
 /* Core CSS required for Ionic components to work properly */
@@ -20,19 +21,15 @@ import '@ionic/vue/css/text-transformation.css';
 import '@ionic/vue/css/flex-utils.css';
 import '@ionic/vue/css/display.css';
 
-/**
- * Ionic Dark Mode
- * -----------------------------------------------------
- * For more info, please see:
- * https://ionicframework.com/docs/theming/dark-mode
- */
+/* Polices embarquées dans l'appli (pas de chargement réseau) */
+import '@fontsource-variable/literata/opsz.css';
+import '@fontsource-variable/instrument-sans';
 
-/* @import '@ionic/vue/css/palettes/dark.always.css'; */
-/* @import '@ionic/vue/css/palettes/dark.class.css'; */
-import '@ionic/vue/css/palettes/dark.system.css';
-
-/* Theme variables */
+/* Thème : couleurs clair/sombre (générées) puis styles globaux */
 import './theme/variables.css';
+import './theme/app.css';
+
+initTheme();
 
 const app = createApp(App).use(IonicVue).use(router);
 

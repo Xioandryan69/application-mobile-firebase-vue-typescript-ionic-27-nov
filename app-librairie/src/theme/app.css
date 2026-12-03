@@ -1,0 +1,118 @@
+/*
+ * Styles globaux de l'appli Librairie : typographie, espacements, formes, mouvement.
+ * Les couleurs sont dans variables.css (généré). Règles complètes : docs/context/.
+ */
+
+:root {
+  /* Typographie : Literata (titres, titres de livres) + Instrument Sans (interface) */
+  --app-font-display: 'Literata Variable', Georgia, 'Times New Roman', serif;
+  --app-font-body: 'Instrument Sans Variable', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --ion-font-family: var(--app-font-body);
+
+  --app-text-xs: 0.75rem; /* 12 : mentions, ISBN */
+  --app-text-sm: 0.875rem; /* 14 : métadonnées */
+  --app-text-md: 1rem; /* 16 : texte courant */
+  --app-text-lg: 1.25rem; /* 20 : titre de livre en liste */
+  --app-text-xl: 1.625rem; /* 26 : titre d'écran */
+  --app-text-2xl: 2.25rem; /* 36 : titre de fiche, marque */
+
+  /* Espacements (grille de 4) */
+  --app-space-1: 4px;
+  --app-space-2: 8px;
+  --app-space-3: 12px;
+  --app-space-4: 16px;
+  --app-space-5: 24px;
+  --app-space-6: 32px;
+  --app-space-7: 48px;
+
+  /* Formes : une couverture a un dos droit et une tranche légèrement arrondie */
+  --app-radius-book: 2px 6px 6px 2px;
+  --app-radius-control: 8px;
+  --app-radius-pill: 999px;
+
+  /* Mouvement */
+  --app-ease: cubic-bezier(0.2, 0, 0, 1);
+  --app-duration: 180ms;
+}
+
+body {
+  background: var(--app-paper);
+  color: var(--app-ink);
+  font-family: var(--app-font-body);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Titres de barre : la voix "livre" de l'appli */
+ion-title {
+  font-family: var(--app-font-display);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+ion-toolbar {
+  --border-width: 0 0 1px;
+}
+
+.ion-no-border ion-toolbar {
+  --border-width: 0;
+}
+
+/* Boutons : pas de majuscules Material, cible tactile de 48px */
+ion-button {
+  --border-radius: var(--app-radius-control);
+  --box-shadow: none;
+  min-height: 48px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+ion-input,
+ion-textarea,
+ion-select {
+  --border-radius: var(--app-radius-control);
+  --highlight-color-focused: var(--ion-color-primary);
+}
+
+ion-segment {
+  --background: transparent;
+}
+
+ion-segment-button {
+  --indicator-color: var(--ion-color-primary);
+  --color-checked: var(--ion-color-primary);
+  min-height: 48px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+:focus-visible {
+  outline: 2px solid var(--ion-color-primary);
+  outline-offset: 2px;
+}
+
+/* Classes utilitaires */
+.app-display {
+  font-family: var(--app-font-display);
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  text-wrap: balance;
+}
+
+.app-muted {
+  color: var(--app-muted);
+}
+
+.app-numeric {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
