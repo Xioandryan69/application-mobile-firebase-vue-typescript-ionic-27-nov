@@ -78,6 +78,6 @@ Il faut donc réduire l'image **avant** de l'enregistrer. Marges : 500 000 carac
 
 Lire un champ absent dans les règles provoque une erreur, donc un refus. Les livres créés depuis la console n'ont pas de `createdBy`. `get(champ, défaut)` renvoie `null` si le champ manque.
 
-## À prévoir pour l'APK
+## Permissions Android
 
-Déclarer la permission « appareil photo » dans le projet Android, quand il sera généré avec `npx cap add android`.
+Aucune. Le plugin délègue la photo à l'appli appareil photo du système et la galerie au sélecteur de photos d'Android, ce qui ne demande aucune permission. Il n'en faudrait que pour enregistrer les photos dans la galerie (`saveToGallery: true`), ce qu'on ne fait pas.
