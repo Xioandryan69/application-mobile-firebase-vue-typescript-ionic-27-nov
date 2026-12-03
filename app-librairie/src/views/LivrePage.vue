@@ -6,6 +6,13 @@
           <ion-back-button default-href="/livres" text="" aria-label="Retour au catalogue" />
         </ion-buttons>
         <ion-buttons v-if="livre" slot="end">
+          <ion-button
+            :router-link="`/livres/${livre.id}/modifier`"
+            aria-label="Modifier le livre"
+            title="Modifier le livre"
+          >
+            <ion-icon slot="icon-only" :icon="createOutline" />
+          </ion-button>
           <ion-button color="danger" aria-label="Supprimer le livre" title="Supprimer le livre" @click="confirmDelete">
             <ion-icon slot="icon-only" :icon="trashOutline" />
           </ion-button>
@@ -84,7 +91,7 @@ import {
   useIonRouter,
 } from '@ionic/vue';
 import type { Unsubscribe } from 'firebase/firestore';
-import { bookOutline, cloudOfflineOutline, trashOutline } from 'ionicons/icons';
+import { bookOutline, cloudOfflineOutline, createOutline, trashOutline } from 'ionicons/icons';
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 
 import BookCover from '@/components/BookCover.vue';

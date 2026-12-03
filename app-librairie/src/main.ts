@@ -1,3 +1,4 @@
+import { defineCustomElements } from '@ionic/pwa-elements/loader';
 import { IonicVue } from '@ionic/vue';
 import { createApp } from 'vue';
 
@@ -30,6 +31,9 @@ import './theme/variables.css';
 import './theme/app.css';
 
 initTheme();
+
+// Sur navigateur uniquement : fenêtre d'appareil photo du plugin Camera (inutile sur Android)
+defineCustomElements(window);
 
 const app = createApp(App).use(IonicVue).use(router);
 

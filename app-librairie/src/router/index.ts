@@ -1,6 +1,7 @@
 import { createRouter, createWebHistory } from '@ionic/vue-router';
 import type { RouteRecordRaw } from 'vue-router';
 
+import LivreFormPage from '../views/LivreFormPage.vue';
 import LivrePage from '../views/LivrePage.vue';
 import LivresPage from '../views/LivresPage.vue';
 import LoginPage from '../views/LoginPage.vue';
@@ -21,6 +22,20 @@ const routes: RouteRecordRaw[] = [
     path: '/livres',
     name: 'Livres',
     component: LivresPage,
+    meta: { requiresAuth: true },
+  },
+  {
+    // Déclarée AVANT /livres/:id, sinon "nouveau" serait pris pour un id
+    path: '/livres/nouveau',
+    name: 'NouveauLivre',
+    component: LivreFormPage,
+    meta: { requiresAuth: true },
+  },
+  {
+    path: '/livres/:id/modifier',
+    name: 'ModifierLivre',
+    component: LivreFormPage,
+    props: true,
     meta: { requiresAuth: true },
   },
   {

@@ -15,3 +15,24 @@ export interface Livre {
   createdByEmail: string;
   createdAt: Date | null;
 }
+
+export const GENRES = [
+  'Roman',
+  'Nouvelles',
+  'Poésie',
+  'Théâtre',
+  'Essai',
+  'Biographie',
+  'Policier',
+  'Science-fiction',
+  'Fantasy',
+  'Jeunesse',
+  'Bande dessinée',
+  'Histoire',
+  'Sciences',
+  'Scolaire',
+  'Autre',
+] as const;
+
+// Ce que l'utilisateur saisit dans le formulaire : tout sauf l'id et les champs gérés par l'appli
+export type LivreInput = Omit<Livre, 'id' | 'createdBy' | 'createdByEmail' | 'createdAt'>;

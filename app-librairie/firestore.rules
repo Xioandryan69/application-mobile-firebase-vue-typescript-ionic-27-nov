@@ -27,10 +27,11 @@ service cloud.firestore {
         && livreValide(request.resource.data)
         && request.resource.data.createdBy == request.auth.uid;
 
-      // À la modification, l'auteur de la fiche ne peut pas être changé
+      // À la modification, l'auteur de la fiche ne peut pas être changé.
+      // get(champ, défaut) : un livre ajouté depuis la console n'a pas de createdBy.
       allow update: if estConnecte()
         && livreValide(request.resource.data)
-        && request.resource.data.createdBy == resource.data.createdBy;
+        && request.resource.data.get('createdBy', null) == resource.data.get('createdBy', null);
 
       allow delete: if estConnecte();
     }

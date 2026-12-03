@@ -52,6 +52,10 @@
           <ion-icon class="state__icon" :icon="libraryOutline" aria-hidden="true" />
           <h2 class="app-display state__title">Aucun livre dans le catalogue</h2>
           <p class="app-muted state__text">Les livres ajoutés par les membres apparaîtront ici, triés par titre.</p>
+          <ion-button router-link="/livres/nouveau">
+            <ion-icon slot="start" :icon="addOutline" />
+            Ajouter le premier livre
+          </ion-button>
         </div>
 
         <!-- Liste -->
@@ -87,6 +91,13 @@
           </div>
         </template>
       </div>
+
+      <!-- Bouton flottant : l'action principale, à portée de pouce -->
+      <ion-fab v-if="livres.length > 0" slot="fixed" vertical="bottom" horizontal="end">
+        <ion-fab-button router-link="/livres/nouveau" aria-label="Ajouter un livre" title="Ajouter un livre">
+          <ion-icon :icon="addOutline" />
+        </ion-fab-button>
+      </ion-fab>
     </ion-content>
   </ion-page>
 </template>
@@ -96,6 +107,8 @@ import {
   IonButton,
   IonButtons,
   IonContent,
+  IonFab,
+  IonFabButton,
   IonHeader,
   IonIcon,
   IonItem,
@@ -107,7 +120,14 @@ import {
   IonToolbar,
 } from '@ionic/vue';
 import type { Unsubscribe } from 'firebase/firestore';
-import { cloudOfflineOutline, libraryOutline, logOutOutline, refreshOutline, searchOutline } from 'ionicons/icons';
+import {
+  addOutline,
+  cloudOfflineOutline,
+  libraryOutline,
+  logOutOutline,
+  refreshOutline,
+  searchOutline,
+} from 'ionicons/icons';
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
 

@@ -1,17 +1,22 @@
 import { FirebaseError } from 'firebase/app';
+import type { User } from 'firebase/auth';
 import {
+  addDoc,
   collection,
   deleteDoc,
   doc,
+  getDoc,
   onSnapshot,
+  serverTimestamp,
   Timestamp,
+  updateDoc,
   type DocumentData,
   type DocumentSnapshot,
   type Unsubscribe,
 } from 'firebase/firestore';
 
 import { db } from '@/firebase';
-import type { Livre } from '@/types/livre';
+import type { Livre, LivreInput } from '@/types/livre';
 
 const livresCollection = collection(db, 'livres');
 
@@ -75,6 +80,32 @@ export function subscribeLivre(
   );
 }
 
+// Lecture unique (pas d'écoute) : sert à pré-remplir le formulaire de modification
+export async function getLivre(id: string): Promise<Livre | null> {
+  const snapshot = await getDoc(doc(livresCollection, id));
+  return snapshot.exists() ? toLivre(snapshot) : null;
+}
+
+// Ajoute un livre et renvoie son id (généré par Firestore)
+export async function addLivre(input: LivreInput, user: User): Promise<string> {
+  const reference = await addDoc(livresCollection, {
+    ...input,
+    createdBy: user.uid,
+    createdByEmail: user.email ?? '',
+    // Heure du serveur Google, pas celle du téléphone (qui peut être fausse)
+    createdAt: serverTimestamp(),
+  });
+  return reference.id;
+}
+
+// updateDoc ne modifie que les champs donnés : createdBy et createdAt restent intacts
+export async function updateLivre(id: string, input: LivreInput): Promise<void> {
+  await updateDoc(doc(livresCollection, id), {
+    ...input,
+    updatedAt: serverTimestamp(),
+  });
+}
+
 export async function deleteLivre(id: string): Promise<void> {
   await deleteDoc(doc(livresCollection, id));
 }
@@ -86,6 +117,8 @@ export function getFirestoreErrorMessage(error: unknown): string {
         return "Vous n'avez pas l'autorisation d'accéder à ces données.";
       case 'unavailable':
         return 'Connexion au serveur impossible. Vérifiez votre accès à Internet.';
+      case 'invalid-argument':
+        return 'Le livre est trop lourd à enregistrer. Essayez une couverture plus légère.';
       default:
         return error.message;
     }
